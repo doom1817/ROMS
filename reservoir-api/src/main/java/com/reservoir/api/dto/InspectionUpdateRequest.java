@@ -1,0 +1,28 @@
+package com.reservoir.api.dto;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDateTime;
+
+/**
+ * 修改巡检请求；不改变原巡检人与巡检状态来源，未提供的字段保持原值。
+ *
+ * @author kdoom
+ */
+public record InspectionUpdateRequest(
+        @NotNull(message = "所属水库不能为空")
+        Long reservoirId,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+        @PastOrPresent(message = "巡检时间不能晚于当前时间")
+        LocalDateTime inspectionTime,
+        @Size(max = 500, message = "巡检内容不能超过500字")
+        String inspectionContent,
+        @Size(max = 500, message = "巡检结果不能超过500字")
+        String inspectionResult,
+        String status,
+        @Size(max = 255, message = "附件地址不能超过255字")
+        String attachmentUrl) {
+}

@@ -1,0 +1,127 @@
+package com.reservoir.infrastructure.repository;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.model.entity.HazardEntity;
+import com.reservoir.infrastructure.dao.mapper.HazardMapper;
+import com.reservoir.infrastructure.dao.po.HazardPO;
+import com.reservoir.types.enums.DictEnums;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 隐患仓储实现。
+ * <p>数据范围：inspectorScope = true 时仅返回本人上报的记录。改进方案 P1 增加
+ * assignee_id 后，此处需改为 (reporter_id = viewerId OR assignee_id = viewerId)，
+ * 否则被分派的任务对责任人不可见，闭环会断。当前表无该列，先保持旧口径。
+ */
+@Repository
+public class HazardRepositoryImpl implements IHazardRepository {
+
+    private final HazardMapper mapper;
+
+    public HazardRepositoryImpl(HazardMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    @Override
+    public Optional<HazardEntity> findById(Long id) {
+        return Optional.ofNullable(mapper.selectById(id)).map(this::toEntity);
+    }
+
+    @Override
+    public List<HazardEntity> findPage(Long reservoirId, String level, String status,
+                                       Long viewerId, boolean inspectorScope, int offset, int size) {
+        Page<HazardPO> page = new Page<>(offset / Math.max(size, 1) + 1L, size);
+        page.setSearchCount(false);
+        return mapper.selectPage(page, filterWrapper(reservoirId, level, status, viewerId, inspectorScope))
+                .getRecords().stream().map(this::toEntity).toList();
+    }
+
+    @Override
+    public long countPage(Long reservoirId, String level, String status,
+                          Long viewerId, boolean inspectorScope) {
+        return mapper.selectCount(filterWrapper(reservoirId, level, status, viewerId, inspectorScope));
+    }
+
+    @Override
+    public HazardEntity save(HazardEntity entity) {
+        HazardPO po = toPO(entity);
+        if (po.getId() == null) {
+            mapper.insert(po);
+        } else {
+            mapper.updateById(po);
+        }
+        entity.setId(po.getId());
+        return entity;
+    }
+
+    @Override
+    public long countUnprocessed() {
+        return mapper.selectCount(new LambdaQueryWrapper<HazardPO>()
+                .ne(HazardPO::getProcessStatus, DictEnums.HazardProcessStatus.PROCESSED.getCode()));
+    }
+
+    @Override
+    public long countByReporterOrHandler(Long userId) {
+        return mapper.selectCount(new LambdaQueryWrapper<HazardPO>()
+                .and(q -> q.eq(HazardPO::getReporterId, userId)
+                        .or().eq(HazardPO::getHandlerId, userId)));
+    }
+
+    private LambdaQueryWrapper<HazardPO> filterWrapper(Long reservoirId, String level, String status,
+                                                       Long viewerId, boolean inspectorScope) {
+        LambdaQueryWrapper<HazardPO> w = new LambdaQueryWrapper<>();
+        if (reservoirId != null) {
+            w.eq(HazardPO::getReservoirId, reservoirId);
+        }
+        if (level != null && !level.isBlank()) {
+            w.eq(HazardPO::getHazardLevel, level);
+        }
+        if (status != null && !status.isBlank()) {
+            w.eq(HazardPO::getProcessStatus, status);
+        }
+        if (inspectorScope && viewerId != null) {
+            w.eq(HazardPO::getReporterId, viewerId);
+        }
+        w.orderByDesc(HazardPO::getReportTime);
+        return w;
+    }
+
+    private HazardEntity toEntity(HazardPO p) {
+        HazardEntity e = new HazardEntity();
+        e.setId(p.getId());
+        e.setReservoirId(p.getReservoirId());
+        e.setReporterId(p.getReporterId());
+        e.setHazardTitle(p.getHazardTitle());
+        e.setHazardContent(p.getHazardContent());
+        e.setHazardLevel(p.getHazardLevel());
+        e.setProcessStatus(p.getProcessStatus());
+        e.setHandlerId(p.getHandlerId());
+        e.setHandleResult(p.getHandleResult());
+        e.setReportTime(p.getReportTime());
+        e.setHandleTime(p.getHandleTime());
+        e.setVersion(0);
+        e.setVoided(false);
+        return e;
+    }
+
+    private HazardPO toPO(HazardEntity e) {
+        HazardPO p = new HazardPO();
+        p.setId(e.getId());
+        p.setReservoirId(e.getReservoirId());
+        p.setReporterId(e.getReporterId());
+        p.setHazardTitle(e.getHazardTitle());
+        p.setHazardContent(e.getHazardContent());
+        p.setHazardLevel(e.getHazardLevel());
+        p.setProcessStatus(e.getProcessStatus());
+        p.setHandlerId(e.getHandlerId());
+        p.setHandleResult(e.getHandleResult());
+        p.setReportTime(e.getReportTime());
+        p.setHandleTime(e.getHandleTime());
+        return p;
+    }
+}

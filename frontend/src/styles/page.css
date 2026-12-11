@@ -1,0 +1,463 @@
+/* 页面级共享类：8 个业务页原先在各自 <style scoped> 里重复定义，
+   现集中到此文件，由 main.js 全局引入。 */
+
+/* ---- 页面骨架 ---- */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-5);
+  min-width: 0;
+}
+
+/* 筛选区与操作区：同一块矿物控制面，而非一组浮动卡片（DESIGN §9）。
+   左筛选 / 右操作，查询与重置相邻，新增在阅读顺序最后且是该区域唯一主操作。 */
+.page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--app-space-3) var(--app-space-4);
+  margin: calc(var(--app-space-5) * -1) calc(var(--app-space-5) * -1) var(--app-space-5);
+  padding: var(--app-space-4) var(--app-space-5);
+  border-bottom: 1px solid var(--app-border-fine);
+  border-radius: var(--app-radius-lg) var(--app-radius-lg) 0 0;
+  background: rgba(250, 252, 249, 0.68);
+  backdrop-filter: blur(6px) saturate(112%);
+  -webkit-backdrop-filter: blur(6px) saturate(112%);
+}
+
+.page-filters {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.page-filters .el-form-item {
+  margin-right: var(--app-space-4);
+  margin-bottom: var(--app-space-3);
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-left: auto;
+}
+
+.page-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.page-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--app-space-4);
+}
+
+/* ---- 筛选控件宽度：统一取值，两处出现即引用同一个类 ---- */
+.filter-select {
+  width: 180px;
+  max-width: 100%;
+}
+
+.filter-select-sm {
+  width: 120px;
+  max-width: 100%;
+}
+
+.filter-input {
+  width: 160px;
+  max-width: 100%;
+}
+
+.filter-number {
+  width: 120px;
+  max-width: 100%;
+}
+
+.filter-range {
+  width: min(340px, 100%);
+}
+
+.number-input {
+  width: 200px;
+  max-width: 100%;
+}
+
+/* ---- 说明文字 ---- */
+/* 字段级提示：跟在控件下方，占满整行 */
+.field-hint {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+/* 弹窗级说明：整块文本，不缩进对齐表单标签（原实现按标签宽度写死 90/100px，两值不一致） */
+.dialog-hint {
+  margin: 0 0 var(--app-space-4);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+/* ---- 弹窗表单按用户任务分组：字段顺序按操作任务组织，而非数据库字段顺序（DESIGN §7） ----
+   分组标题是表单内部的分区标识，弱于字段标签，不与字段标签争层级。 */
+.form-group + .form-group {
+  margin-top: var(--app-space-4);
+  padding-top: var(--app-space-4);
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.form-group-title {
+  margin: 0 0 var(--app-space-3);
+  font-size: var(--app-font-label);
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+/* ---- 表格内的数值：等宽数字，位数对齐便于纵向比对（DESIGN §8） ---- */
+.cell-numeric {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* 单位：测量值旁独立 span，11px / Ink Muted / 4px 左间隔（DESIGN §8）。
+   仅在列定义已确立单位时渲染，不臆造单位。 */
+.cell-unit {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+}
+
+/* 超限单元格：状态层 + 3px 工程红左轨 + semibold 值（DESIGN §8）。
+   整格处理，让告警可扫读；文字/图标另行给出，不单靠颜色。 */
+.el-table td.cell-warn {
+  position: relative;
+  background: rgba(196, 59, 66, 0.03);
+}
+
+.el-table td.cell-warn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--el-color-danger);
+}
+
+.el-table td.cell-warn .cell {
+  font-weight: 600;
+}
+
+/* 超出阈值的监测值：颜色之外另给图形与文字提示，不单靠颜色传达 */
+.cell-over-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  font-weight: 600;
+  color: var(--el-color-danger);
+}
+
+/* 预警严重性条：行首 3px 窄条，是扫描辅助而非新列，也不是唯一状态信号（DESIGN §10）。
+   通过 el-table-column 的 class-name 按行施加，随固定列一起常驻可见。 */
+.el-table td.cell-severity {
+  position: relative;
+}
+
+.el-table td.cell-severity::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--el-border-color);
+}
+
+.el-table td.cell-severity--danger::before {
+  background: var(--el-color-danger);
+  box-shadow: 0 0 8px rgba(196, 59, 66, 0.4);
+}
+
+.el-table td.cell-severity--attention::before {
+  background: var(--el-color-warning);
+}
+
+/* ---- 值 / 阈值对：监测值与阈值保持各自可识别，不合并成歧义字符串（DESIGN §8） ---- */
+.metric-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.metric-pair b {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.metric-pair-sep {
+  color: var(--el-text-color-placeholder);
+}
+
+.metric-pair-threshold {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* ---- 工程工单组合：预警（防汛应急响应工单）与隐患处置共用同一套构成（DESIGN §10） ---- */
+.wo-head {
+  display: grid;
+  gap: var(--app-space-1);
+}
+
+.wo-kicker {
+  font-size: var(--app-font-micro);
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--app-blue-700);
+}
+
+.wo-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+}
+
+.wo-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--el-text-color-primary);
+}
+
+.wo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-font-label);
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+.wo-badge--danger {
+  border-color: rgba(196, 59, 66, 0.42);
+  color: var(--el-color-danger);
+  background: rgba(196, 59, 66, 0.05);
+}
+
+.wo-badge--attention {
+  border-color: rgba(184, 103, 20, 0.38);
+  color: var(--el-color-warning);
+  background: rgba(184, 103, 20, 0.05);
+}
+
+.wo-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.wo-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--app-space-3) var(--app-space-5);
+  margin: 0 0 var(--app-space-5);
+  padding: var(--app-space-4);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--app-radius-md);
+  background: var(--el-fill-color-extra-light);
+}
+
+.wo-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wo-fact--wide {
+  grid-column: 1 / -1;
+}
+
+.wo-fact dt {
+  font-size: var(--app-font-caption);
+  color: var(--el-text-color-secondary);
+}
+
+.wo-fact dd {
+  margin: 0;
+  font-size: var(--app-font-body);
+  color: var(--el-text-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.wo-lifecycle {
+  list-style: none;
+  margin: 0 0 var(--app-space-5);
+  padding: 0;
+  display: grid;
+  gap: var(--app-space-2);
+}
+
+.wo-stage {
+  display: grid;
+  grid-template-columns: 12px 92px 1fr;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border-left: 3px solid var(--el-border-color);
+  border-radius: 0 var(--app-radius-sm) var(--app-radius-sm) 0;
+  background: var(--el-fill-color-extra-light);
+}
+
+.wo-stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--el-border-color-dark);
+}
+
+.wo-stage.is-done {
+  border-left-color: var(--el-color-success);
+}
+
+.wo-stage.is-done .wo-stage-dot {
+  background: var(--el-color-success);
+}
+
+.wo-stage.is-current {
+  border-left-color: var(--el-color-primary);
+}
+
+.wo-stage.is-current .wo-stage-dot {
+  background: var(--el-color-primary);
+}
+
+.wo-stage-label {
+  font-size: var(--app-font-caption);
+  color: var(--el-text-color-secondary);
+}
+
+.wo-stage-value {
+  font-size: var(--app-font-body);
+  color: var(--el-text-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.wo-stage.is-pending .wo-stage-value {
+  color: var(--el-text-color-placeholder);
+}
+
+.wo-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-4);
+}
+
+.wo-notes-label {
+  font-size: var(--app-font-caption);
+  color: var(--el-text-color-secondary);
+}
+
+/* 快速填充是可键盘聚焦的按钮，而非惰性装饰标签 */
+.wo-note {
+  padding: 3px 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-surface);
+  font: inherit;
+  font-size: var(--app-font-label);
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+  transition:
+    border-color var(--app-duration) var(--app-ease),
+    background-color var(--app-duration) var(--app-ease),
+    color var(--app-duration) var(--app-ease);
+}
+
+.wo-note:hover {
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
+}
+
+.wo-note:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 1px;
+}
+
+.wo-hint {
+  margin: 0 0 var(--app-space-4);
+  font-size: var(--app-font-label);
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+/* ---- 骨架条：初始加载的持续进度指示（DESIGN §8/§11） ----
+   矿物底 + 一道 45° 青白高光自左向右扫过，1.8s 线性无限；
+   它是持续进度指示，不属于交互时长令牌。减少动效时保留静态骨架。 */
+.skeleton-bar {
+  height: 12px;
+  border-radius: var(--app-radius-sm);
+  background-color: var(--app-mist-100);
+  background-image: linear-gradient(
+    45deg,
+    transparent 30%,
+    rgba(231, 246, 245, 0.95) 50%,
+    transparent 70%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-sweep 1.8s linear infinite;
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 160% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .wo-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wo-stage {
+    grid-template-columns: 12px 1fr;
+  }
+
+  .wo-stage-value {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (max-width: 768px) {
+  .page-filters .el-form-item {
+    margin-right: var(--app-space-3);
+  }
+
+  .page-actions {
+    margin-left: 0;
+  }
+}

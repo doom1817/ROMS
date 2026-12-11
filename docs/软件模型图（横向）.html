@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水库运行管理系统 · 软件模型图（横向）</title>
+<style>
+  html,body{margin:0;padding:0;background:#eef2f7;font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;}
+  .page{display:flex;flex-direction:column;align-items:center;padding:0;margin:0;}
+  svg{display:block;background:#eef2f7;width:1280px;height:720px;}
+</style>
+</head>
+<body>
+<div class="page">
+<h1 style="display:none">x</h1>
+<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" font-family="inherit">
+
+  <!-- 背景 -->
+  <rect x="0" y="0" width="1280" height="720" fill="#eef2f7"/>
+
+  <!-- 标题 -->
+  <text x="640" y="30" text-anchor="middle" font-size="22" font-weight="700" fill="#1f2d3d">水库运行管理系统 · 软件模型图</text>
+  <text x="640" y="50" text-anchor="middle" font-size="12" fill="#5a6b7b">前后端分离 B/S 架构 · 后端 Controller–Service–Mapper 分层 + DTO/Entity 分离 + RBAC 接口级鉴权</text>
+
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6b7b8c"/></marker>
+    <marker id="arrowB" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8e44ad"/></marker>
+    <marker id="arrowG" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#3d6fb4"/></marker>
+  </defs>
+
+  <!-- ================= 主链路（左列） ================= -->
+  <!-- 客户端 -->
+  <rect x="160" y="62" width="320" height="40" rx="9" fill="#ffffff" stroke="#c8d3e0" stroke-width="1.5"/>
+  <text x="320" y="87" text-anchor="middle" font-size="15" font-weight="700" fill="#2c3e50">客户端 · 浏览器 (Web)</text>
+
+  <!-- 前端层 -->
+  <rect x="40" y="110" width="540" height="100" rx="10" fill="#fff7ef" stroke="#e67e22" stroke-width="1.8"/>
+  <rect x="40" y="110" width="540" height="26" rx="10" fill="#e67e22"/>
+  <text x="310" y="129" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">前端层 · Vue 3 SPA</text>
+  <text x="310" y="152" text-anchor="middle" font-size="11" fill="#37475a">Vite6 + Element Plus + Pinia + Vue Router + Axios + ECharts</text>
+  <text x="310" y="170" text-anchor="middle" font-size="11" fill="#37475a">11 页面 · 统一设计基座 · 开发期 Vite 代理 /api → 后端 :8080</text>
+
+  <!-- 后端大框 -->
+  <rect x="30" y="222" width="560" height="468" rx="14" fill="#fbfcfe" stroke="#b8c6d8" stroke-width="1.8" stroke-dasharray="7 5"/>
+  <text x="46" y="244" font-size="12" font-weight="700" fill="#7a8aa0">后端 · Spring Boot 3.4.5 (JDK 21) · MyBatis-Plus · MySQL 8.0</text>
+
+  <!-- Controller -->
+  <rect x="50" y="254" width="520" height="54" rx="9" fill="#eaf3fc" stroke="#4a90d9" stroke-width="1.6"/>
+  <text x="66" y="276" font-size="13" font-weight="700" fill="#1f5fa8">控制层 Controller (12 个)</text>
+  <text x="66" y="296" font-size="10.5" fill="#37475a">收参 · 解析 Token→用户 · 调 Service · 响应转换（禁注 Mapper / 禁角色字符串比较）</text>
+
+  <!-- common -->
+  <rect x="50" y="318" width="520" height="58" rx="9" fill="#f3ecfb" stroke="#8e44ad" stroke-width="1.6"/>
+  <text x="66" y="340" font-size="13" font-weight="700" fill="#7d3cb5">横切层 · common</text>
+  <text x="66" y="360" font-size="10.5" fill="#37475a">AuthInterceptor · RoleInterceptor · @RequireRoles · 统一信封 ApiResponse / PageResult</text>
+  <text x="66" y="377" font-size="10.5" fill="#37475a">异常码统一 JSON：400 / 401 / 403 / 404 / 409 / 500</text>
+
+  <!-- Service -->
+  <rect x="50" y="386" width="520" height="58" rx="9" fill="#eafaf0" stroke="#34a853" stroke-width="1.6"/>
+  <text x="66" y="408" font-size="13" font-weight="700" fill="#1e8e3e">业务层 Service (接口 + impl)</text>
+  <text x="66" y="428" font-size="10.5" fill="#37475a">业务规则 · 事务边界 · 身份由服务端绑定 · 预警判定与监测保存同事务重算</text>
+
+  <!-- Mapper -->
+  <rect x="50" y="454" width="520" height="42" rx="9" fill="#fff6e9" stroke="#f0ad4e" stroke-width="1.6"/>
+  <text x="66" y="479" font-size="13" font-weight="700" fill="#c77c11">数据访问层 Mapper (MyBatis-Plus)</text>
+  <text x="66" y="492" font-size="10.5" fill="#37475a">CRUD / 分页插件 / 自定义 SQL（禁写业务逻辑）</text>
+
+  <!-- DB -->
+  <rect x="50" y="504" width="520" height="186" rx="9" fill="#f5eefb" stroke="#9b59b6" stroke-width="1.6"/>
+  <text x="66" y="526" font-size="13" font-weight="700" fill="#8e44ad">持久层 · MySQL 8.0 (InnoDB)</text>
+  <text x="66" y="546" font-size="10.5" fill="#37475a">10 张表 — 两中心外键辐射：</text>
+  <text x="66" y="564" font-size="10" fill="#37475a">· 水库中心：reservoir_info → 监测/预警/设备/巡检/隐患/AI报告</text>
+  <text x="66" y="582" font-size="10" fill="#37475a">· 用户中心：sys_user → 巡检/隐患/预警/AI；sys_role → sys_user</text>
+  <text x="66" y="600" font-size="10" fill="#37475a">· 设备子关系：equipment_info → equipment_maintenance_record</text>
+  <text x="66" y="618" font-size="10" fill="#37475a">· 跨业务：monitor_data → warning_record（monitor_data_id，ON DELETE SET NULL 软关联）</text>
+  <text x="66" y="640" font-size="10" fill="#9aa7b6">密码 SHA-256 摘要，响应永不返回 passwordHash</text>
+
+  <!-- ================= 右列：支撑面板 ================= -->
+  <!-- Token（左上） -->
+  <rect x="640" y="62" width="280" height="105" rx="9" fill="#eef6ff" stroke="#3d6fb4" stroke-width="1.4"/>
+  <text x="654" y="84" font-size="13" font-weight="700" fill="#23527c">认证模型</text>
+  <text x="654" y="104" font-size="10.5" fill="#37475a">登录发 32 位随机 Token</text>
+  <text x="654" y="121" font-size="10.5" fill="#37475a">存 ConcurrentHashMap</text>
+  <text x="654" y="138" font-size="10.5" fill="#37475a">有效 24h 惰性清理</text>
+  <text x="654" y="155" font-size="10.5" fill="#37475a">注销/禁用/改密即失效</text>
+
+  <!-- RBAC（左中） -->
+  <rect x="640" y="180" width="280" height="148" rx="9" fill="#fdeef4" stroke="#c0507a" stroke-width="1.4"/>
+  <text x="654" y="202" font-size="13" font-weight="700" fill="#a8325c">安全模型 · RBAC</text>
+  <text x="654" y="222" font-size="10.5" fill="#37475a">三角色：</text>
+  <text x="654" y="239" font-size="10.5" fill="#37475a">ADMIN / MANAGER /</text>
+  <text x="654" y="256" font-size="10.5" fill="#37475a">INSPECTOR</text>
+  <text x="654" y="278" font-size="10.5" fill="#37475a">接口级鉴权：</text>
+  <text x="654" y="295" font-size="10.5" fill="#37475a">@RequireRoles +</text>
+  <text x="654" y="312" font-size="10.5" fill="#37475a">RoleInterceptor</text>
+
+  <!-- AI（左下） -->
+  <rect x="640" y="340" width="280" height="120" rx="9" fill="#fdeef4" stroke="#c0507a" stroke-width="1.4"/>
+  <text x="654" y="362" font-size="13" font-weight="700" fill="#a8325c">AI 报告模块</text>
+  <text x="654" y="382" font-size="10.5" fill="#37475a">AI_ENABLED=false</text>
+  <text x="654" y="399" font-size="10.5" fill="#37475a">当前本地降级报告</text>
+  <text x="654" y="416" font-size="10.5" fill="#37475a">配置 AI_API_KEY 可</text>
+  <text x="654" y="433" font-size="10.5" fill="#37475a">接入真实大模型</text>
+
+  <!-- Test（右上，高） -->
+  <rect x="940" y="62" width="300" height="408" rx="9" fill="#eef6ff" stroke="#3d6fb4" stroke-width="1.4"/>
+  <text x="954" y="84" font-size="13" font-weight="700" fill="#23527c">测试模型</text>
+  <text x="954" y="106" font-size="10.5" fill="#37475a">· Service 单测：</text>
+  <text x="954" y="123" font-size="10.5" fill="#37475a">  Mockito 模拟 Mapper</text>
+  <text x="954" y="146" font-size="10.5" fill="#37475a">· Web 集成测试：</text>
+  <text x="954" y="163" font-size="10.5" fill="#37475a">  @SpringBootTest +</text>
+  <text x="954" y="180" font-size="10.5" fill="#37475a">  MockMvc + 真实</text>
+  <text x="954" y="197" font-size="10.5" fill="#37475a">  MySQL 独立测试库</text>
+  <text x="954" y="226" font-size="10.5" fill="#37475a">· 校验焦点：</text>
+  <text x="954" y="243" font-size="10.5" fill="#37475a">  401 / 403 / 400 / 409</text>
+  <text x="954" y="260" font-size="10.5" fill="#37475a">  分页与统一响应</text>
+  <text x="954" y="300" font-size="11" font-weight="700" fill="#1e8e3e">累计 56 个测试通过 ✓</text>
+
+  <!-- 业务规则（右下，通栏） -->
+  <rect x="640" y="492" width="600" height="198" rx="12" fill="#ffffff" stroke="#c8d3e0" stroke-width="1.6"/>
+  <text x="656" y="516" font-size="14" font-weight="700" fill="#1f2d3d">业务规则模型 · 状态机 + 事务边界</text>
+  <text x="656" y="540" font-size="11" fill="#37475a">① 状态机（单向受控，非法枚举 400、已处理再处理 409，绝不回退）：</text>
+  <text x="670" y="558" font-size="10.5" fill="#37475a">· 隐患：待处理 → 处理中 → 已处理　　· 预警：未处理 → 已处理　　· 设备：正常/故障/维修中/停用</text>
+  <text x="656" y="582" font-size="11" fill="#37475a">② 事务边界：监测保存与预警重算同事务；水库删除先查 6 类关联，有数据则 409 不级联。</text>
+  <text x="656" y="606" font-size="11" fill="#37475a">③ 预警判定：监测写入即触发，按 monitor_data_id 去重/重算（同点同类型未处理预警 ≤ 1 条）。</text>
+  <text x="656" y="630" font-size="11" fill="#37475a">④ 开发过程：后端 5 阶段 + 设备维修子模块；前端按模块逐个联调；每阶段随功能交付测试。</text>
+  <text x="656" y="654" font-size="10.5" fill="#9aa7b6">演进预留：Token 可平滑切换 JWT + Redis 黑名单（仅换 TokenService 实现，API 契约不变）。</text>
+
+  <!-- ================= 主链路箭头 ================= -->
+  <line x1="320" y1="102" x2="320" y2="108" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="320" y1="210" x2="320" y2="220" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="310" y1="308" x2="310" y2="316" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="310" y1="376" x2="310" y2="384" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="310" y1="444" x2="310" y2="452" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="310" y1="496" x2="310" y2="502" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ================= 侧栏关联箭头 ================= -->
+  <!-- Token → 后端（鉴权） -->
+  <line x1="640" y1="107" x2="590" y2="107" stroke="#3d6fb4" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowG)"/>
+  <text x="612" y="100" text-anchor="middle" font-size="9" fill="#3d6fb4">鉴权</text>
+  <!-- RBAC → 后端（角色） -->
+  <line x1="640" y1="245" x2="590" y2="245" stroke="#c0507a" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowB)"/>
+  <text x="612" y="238" text-anchor="middle" font-size="9" fill="#c0507a">角色判定</text>
+  <!-- AI → 后端（报告） -->
+  <line x1="640" y1="390" x2="590" y2="390" stroke="#c0507a" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowB)"/>
+  <text x="612" y="383" text-anchor="middle" font-size="9" fill="#c0507a">报告生成</text>
+  <!-- Test → 后端（验证，跨空档） -->
+  <line x1="940" y1="465" x2="590" y2="465" stroke="#3d6fb4" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrowG)"/>
+  <text x="765" y="458" text-anchor="middle" font-size="9" fill="#3d6fb4">验证覆盖</text>
+
+  <!-- ================= 图例 ================= -->
+  <g transform="translate(30,700)">
+    <rect x="0" y="0" width="1220" height="22" rx="6" fill="#f3f6fa" stroke="#d4dde8"/>
+    <line x1="14" y1="11" x2="44" y2="11" stroke="#6b7b8c" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="52" y="15" font-size="10" fill="#5a6b7b">主调用链（同步请求/响应）</text>
+    <line x1="280" y1="11" x2="310" y2="11" stroke="#8e44ad" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowB)"/>
+    <text x="318" y="15" font-size="10" fill="#5a6b7b">横切 / 鉴权关联</text>
+    <line x1="540" y1="11" x2="570" y2="11" stroke="#3d6fb4" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrowG)"/>
+    <text x="578" y="15" font-size="10" fill="#5a6b7b">测试 / 支撑关联（弱耦合）</text>
+  </g>
+
+</svg>
+</div>
+</body>
+</html>

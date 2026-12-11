@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.reservoir</groupId>
+        <artifactId>reservoir-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+    <artifactId>reservoir-application</artifactId>
+    <name>reservoir-application</name>
+    <description>应用服务层：跨聚合流程编排与事务边界，被 trigger 单向依赖</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.reservoir</groupId>
+            <artifactId>reservoir-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.reservoir</groupId>
+            <artifactId>reservoir-domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.reservoir</groupId>
+            <artifactId>reservoir-infrastructure</artifactId>
+        </dependency>
+
+        <!-- RestClient（AI 调用）与 @Service / @Transactional -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+</project>

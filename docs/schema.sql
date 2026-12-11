@@ -1,0 +1,160 @@
+CREATE DATABASE IF NOT EXISTS reservoir_management
+    DEFAULT CHARACTER SET utf8mb4
+    COLLATE utf8mb4_general_ci;
+
+USE reservoir_management;
+
+SET NAMES utf8mb4;
+CREATE TABLE IF NOT EXISTS sys_role (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    role_name VARCHAR(50) NOT NULL,
+    role_code VARCHAR(50) NOT NULL UNIQUE,
+    description VARCHAR(200),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB COMMENT='系统角色表';
+
+CREATE TABLE IF NOT EXISTS sys_user (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(128) NOT NULL,
+    real_name VARCHAR(50) NOT NULL,
+    phone VARCHAR(20),
+    role_id BIGINT NOT NULL,
+    status TINYINT NOT NULL DEFAULT 1 COMMENT '1正常 0禁用',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_user_role FOREIGN KEY (role_id) REFERENCES sys_role(id)
+) ENGINE=InnoDB COMMENT='系统用户表';
+
+CREATE TABLE IF NOT EXISTS reservoir_info (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_name VARCHAR(100) NOT NULL,
+    location VARCHAR(200),
+    management_unit VARCHAR(100),
+    designed_capacity DECIMAL(12,2),
+    normal_water_level DECIMAL(8,2),
+    warning_water_level DECIMAL(8,2),
+    warning_rainfall DECIMAL(8,2),
+    description VARCHAR(500),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB COMMENT='水库基础信息表';
+
+CREATE TABLE IF NOT EXISTS monitor_data (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    monitor_time DATETIME NOT NULL,
+    water_level DECIMAL(8,2),
+    rainfall DECIMAL(8,2),
+    storage_capacity DECIMAL(12,2),
+    data_source VARCHAR(30) NOT NULL DEFAULT '人工录入',
+    remark VARCHAR(200),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_monitor_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
+    INDEX idx_monitor_reservoir_time (reservoir_id, monitor_time)
+) ENGINE=InnoDB COMMENT='水位雨量监测数据表';
+
+CREATE TABLE IF NOT EXISTS equipment_info (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    equipment_name VARCHAR(100) NOT NULL,
+    equipment_type VARCHAR(50),
+    location VARCHAR(200),
+    status VARCHAR(30) NOT NULL DEFAULT '正常',
+    purchase_date DATE,
+    last_maintenance_date DATE,
+    description VARCHAR(500),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_equipment_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id)
+) ENGINE=InnoDB COMMENT='设备信息表';
+
+CREATE TABLE IF NOT EXISTS equipment_maintenance_record (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    equipment_id BIGINT NOT NULL,
+    maintenance_time DATETIME NOT NULL,
+    maintenance_content VARCHAR(500) NOT NULL,
+    maintenance_person VARCHAR(100),
+    maintenance_cost DECIMAL(10,2),
+    remark VARCHAR(500),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_maintenance_equipment FOREIGN KEY (equipment_id) REFERENCES equipment_info(id),
+    INDEX idx_maintenance_equipment_time (equipment_id, maintenance_time)
+) ENGINE=InnoDB COMMENT='设备维修记录表';
+
+CREATE TABLE IF NOT EXISTS inspection_record (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    inspector_id BIGINT NOT NULL,
+    inspection_time DATETIME NOT NULL,
+    inspection_content VARCHAR(500),
+    inspection_result VARCHAR(500),
+    status VARCHAR(30) NOT NULL DEFAULT '正常',
+    attachment_url VARCHAR(255),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_inspection_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
+    CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB COMMENT='日常巡检记录表';
+
+CREATE TABLE IF NOT EXISTS hazard_record (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    reporter_id BIGINT NOT NULL,
+    hazard_title VARCHAR(100) NOT NULL,
+    hazard_content VARCHAR(500),
+    hazard_level VARCHAR(30) NOT NULL DEFAULT '一般',
+    process_status VARCHAR(30) NOT NULL DEFAULT '待处理',
+    handler_id BIGINT,
+    handle_result VARCHAR(500),
+    report_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    handle_time DATETIME,
+    CONSTRAINT fk_hazard_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
+    CONSTRAINT fk_hazard_reporter FOREIGN KEY (reporter_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB COMMENT='安全隐患记录表';
+
+-- 注意：warning_record 末尾三列（monitor_data_id / handler_id / process_result）由后期
+-- ALTER TABLE 追加，列序固定在 process_time 之后，此处与实际库保持逐列一致。
+CREATE TABLE IF NOT EXISTS warning_record (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    warning_type VARCHAR(30) NOT NULL,
+    warning_value DECIMAL(8,2),
+    warning_threshold DECIMAL(8,2),
+    warning_level VARCHAR(30) NOT NULL DEFAULT '一般',
+    warning_content VARCHAR(500),
+    process_status VARCHAR(30) NOT NULL DEFAULT '未处理',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    process_time DATETIME,
+    monitor_data_id BIGINT COMMENT '关联的监测数据，用于预警去重与重算',
+    handler_id BIGINT COMMENT '处理人',
+    process_result VARCHAR(500) COMMENT '处理结果',
+    CONSTRAINT fk_warning_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
+    CONSTRAINT fk_warning_monitor FOREIGN KEY (monitor_data_id) REFERENCES monitor_data(id) ON DELETE SET NULL,
+    CONSTRAINT fk_warning_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
+    INDEX idx_warning_status (process_status),
+    INDEX idx_warning_monitor (monitor_data_id, warning_type)
+) ENGINE=InnoDB COMMENT='运行预警记录表';
+
+CREATE TABLE IF NOT EXISTS ai_report (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    reservoir_id BIGINT NOT NULL,
+    report_title VARCHAR(100) NOT NULL,
+    report_type VARCHAR(30) NOT NULL,
+    report_content TEXT NOT NULL,
+    generated_by BIGINT NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ai_report_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
+    CONSTRAINT fk_ai_report_user FOREIGN KEY (generated_by) REFERENCES sys_user(id)
+) ENGINE=InnoDB COMMENT='AI运行报告表';
+
+INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
+    (1, '系统管理员', 'ADMIN', '维护用户和系统基础数据'),
+    (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),
+    (3, '巡检人员', 'INSPECTOR', '负责日常巡检和隐患上报');
+
+INSERT IGNORE INTO sys_user (username, password_hash, real_name, phone, role_id) VALUES
+    ('admin', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '系统管理员', '13800000000', 1),
+    ('manager01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '演示水库管理员', '13800000001', 2),
+    ('inspector01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '演示巡检员', '13800000002', 3);
+
+INSERT IGNORE INTO reservoir_info (reservoir_name, location, management_unit, designed_capacity, normal_water_level, warning_water_level, warning_rainfall, description)
+VALUES ('示例水库', '示例省示例市', '示例水库管理处', 1280.00, 120.00, 125.00, 50.00, '用于系统演示的示例水库');

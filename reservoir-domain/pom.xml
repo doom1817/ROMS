@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.reservoir</groupId>
+        <artifactId>reservoir-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+    <artifactId>reservoir-domain</artifactId>
+    <name>reservoir-domain</name>
+    <description>领域层：聚合、实体、值对象、领域服务、仓储端口（禁止依赖 ORM 与 Web）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.reservoir</groupId>
+            <artifactId>reservoir-types</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+</project>

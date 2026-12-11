@@ -1,0 +1,139 @@
+package com.reservoir.application.service;
+
+import com.reservoir.api.dto.InspectionCreateRequest;
+import com.reservoir.api.dto.InspectionUpdateRequest;
+import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
+import com.reservoir.domain.inspection.model.entity.InspectionEntity;
+import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
+import com.reservoir.types.common.PageResult;
+import com.reservoir.types.common.RoleCodes;
+import com.reservoir.types.context.LoginUser;
+import com.reservoir.types.exception.BusinessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 巡检应用服务：巡检人由服务端绑定当前登录用户；INSPECTOR 的查询/详情/修改
+ * 范围强制限定为本人记录，越权记录按不存在处理（404），避免存在性泄露。
+ * 修改不改变原巡检人——巡检身份属于记录本身，禁止借更新转移给他人。
+ */
+@Service
+public class InspectionAppService {
+
+    static final Set<String> STATUS_VALUES = Set.of(
+            com.reservoir.types.enums.DictEnums.InspectionStatus.NORMAL.getCode(),
+            com.reservoir.types.enums.DictEnums.InspectionStatus.ABNORMAL.getCode());
+
+    private final IInspectionRepository inspectionRepository;
+    private final IReservoirRepository reservoirRepository;
+
+    public InspectionAppService(IInspectionRepository inspectionRepository,
+                                IReservoirRepository reservoirRepository) {
+        this.inspectionRepository = inspectionRepository;
+        this.reservoirRepository = reservoirRepository;
+    }
+
+    public PageResult<InspectionEntity> page(Long reservoirId, Long inspectorId, String status,
+                                             LocalDateTime startTime, LocalDateTime endTime,
+                                             long current, long size, LoginUser viewer) {
+        if (startTime != null && endTime != null && startTime.isAfter(endTime)) {
+            throw new BusinessException(400, "开始时间不能晚于结束时间");
+        }
+        if (reservoirId != null && reservoirRepository.findById(reservoirId).isEmpty()) {
+            throw new BusinessException(404, "水库不存在");
+        }
+        Long effectiveInspectorId = isInspector(viewer) ? viewer.id() : inspectorId;
+        int offset = (int) Math.max(0, (current - 1) * size);
+        List<InspectionEntity> records = inspectionRepository.findPage(
+                reservoirId, effectiveInspectorId, status, startTime, endTime, offset, (int) size);
+        long total = inspectionRepository.countPage(
+                reservoirId, effectiveInspectorId, status, startTime, endTime);
+        return new PageResult<>(records, total, current, size);
+    }
+
+    public InspectionEntity detail(Long id, LoginUser viewer) {
+        return requireVisibleInspection(id, viewer);
+    }
+
+    @Transactional
+    public InspectionEntity create(InspectionCreateRequest request, LoginUser inspector) {
+        requireReservoir(request.reservoirId());
+        validateStatus(request.status());
+        InspectionEntity record = new InspectionEntity();
+        record.setReservoirId(request.reservoirId());
+        record.setInspectorId(inspector.id());
+        record.setInspectionTime(request.inspectionTime() != null
+                ? request.inspectionTime() : LocalDateTime.now());
+        record.setInspectionContent(request.inspectionContent());
+        record.setInspectionResult(request.inspectionResult());
+        record.setStatus(normalizedStatus(request.status()));
+        record.setAttachmentUrl(request.attachmentUrl());
+        return inspectionRepository.save(record);
+    }
+
+    @Transactional
+    public InspectionEntity update(Long id, InspectionUpdateRequest request, LoginUser operator) {
+        InspectionEntity existing = requireVisibleInspection(id, operator);
+        requireReservoir(request.reservoirId());
+        validateStatus(request.status());
+
+        existing.setReservoirId(request.reservoirId());
+        // 保持原巡检人不变
+        existing.setInspectionTime(request.inspectionTime() != null
+                ? request.inspectionTime() : existing.getInspectionTime());
+        existing.setInspectionContent(request.inspectionContent());
+        existing.setInspectionResult(request.inspectionResult());
+        existing.setStatus(request.status());
+        existing.setAttachmentUrl(request.attachmentUrl());
+        inspectionRepository.save(existing);
+        // 重新读取，保证返回值与库中一致（status 为空时库中保留原值）
+        return inspectionRepository.findById(id).orElse(existing);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        requireInspection(id);
+        inspectionRepository.deleteById(id);
+    }
+
+    private boolean isInspector(LoginUser user) {
+        return RoleCodes.INSPECTOR.equals(user.roleCode());
+    }
+
+    private InspectionEntity requireVisibleInspection(Long id, LoginUser viewer) {
+        InspectionEntity record = requireInspection(id);
+        if (isInspector(viewer) && !viewer.id().equals(record.getInspectorId())) {
+            throw new BusinessException(404, "巡检记录不存在");
+        }
+        return record;
+    }
+
+    private InspectionEntity requireInspection(Long id) {
+        return inspectionRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "巡检记录不存在"));
+    }
+
+    private void requireReservoir(Long reservoirId) {
+        if (reservoirRepository.findById(reservoirId).isEmpty()) {
+            throw new BusinessException(404, "水库不存在");
+        }
+    }
+
+    private String normalizedStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return com.reservoir.types.enums.DictEnums.InspectionStatus.NORMAL.getCode();
+        }
+        validateStatus(status);
+        return status;
+    }
+
+    private void validateStatus(String status) {
+        if (status != null && !status.isBlank() && !STATUS_VALUES.contains(status)) {
+            throw new BusinessException(400, "巡检状态只允许：正常、异常");
+        }
+    }
+}
