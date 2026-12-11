@@ -1,12 +1,15 @@
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
+import { Plus, Download, Refresh, Search, Upload, WarningFilled } from '@element-plus/icons-vue'
 import {
   createMonitorData,
   deleteMonitorData,
+  downloadMonitorTemplate,
+  exportMonitorData,
   getMonitorStatistics,
   getTrendHint,
+  importMonitorData,
   listMonitorData,
   updateMonitorData,
 } from '@/api/monitor'
@@ -201,6 +204,67 @@ async function handleDelete(row) {
   ElMessage.success('删除成功')
   await Promise.all([load(), loadStatistics()])
 }
+
+// 下载统一走 Blob；文件名由前端决定，中文名在主流浏览器都能正确落地
+function saveBlob(blob, fileName) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+async function handleDownloadTemplate() {
+  const blob = await downloadMonitorTemplate()
+  saveBlob(blob, '监测数据导入模板.csv')
+}
+
+async function handleExport() {
+  const [startTime, endTime] = query.timeRange || []
+  const blob = await exportMonitorData({ reservoirId: query.reservoirId, startTime, endTime })
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  saveBlob(blob, `监测数据-${stamp}.csv`)
+  ElMessage.success('导出成功')
+}
+
+// 导入：结果只做页面内反馈。后端已在导入动作上记一条汇总日志，前端不再重复发请求
+const importVisible = ref(false)
+const importing = ref(false)
+const importResult = ref(null)
+const importUploadRef = ref()
+
+function openImport() {
+  importResult.value = null
+  importVisible.value = true
+}
+
+async function handleFileChange(uploadFile) {
+  const file = uploadFile.raw
+  if (!file) {
+    return
+  }
+  if (!/\.csv$/i.test(file.name)) {
+    ElMessage.warning('请选择 .csv 文件')
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.warning('CSV 文件不能超过 5MB')
+    return
+  }
+  importing.value = true
+  try {
+    importResult.value = await importMonitorData(file)
+    if (importResult.value.successCount > 0) {
+      await Promise.all([load(), loadStatistics()])
+    }
+  } finally {
+    importing.value = false
+    importUploadRef.value?.clearFiles()
+  }
+}
 </script>
 
 <template>
@@ -242,6 +306,8 @@ async function handleDelete(row) {
         </el-form>
         <div class="page-actions">
           <el-button :icon="Refresh" @click="load">刷新</el-button>
+          <el-button :icon="Download" @click="handleExport">导出 CSV</el-button>
+          <el-button v-if="canManage" :icon="Upload" @click="openImport">导入数据</el-button>
           <el-button v-if="canManage" type="primary" :icon="Plus" @click="openCreate">录入数据</el-button>
         </div>
       </div>
@@ -400,6 +466,67 @@ async function handleDelete(row) {
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="importVisible" title="导入监测数据" width="600px" destroy-on-close>
+      <p class="dialog-hint">
+        仅支持 UTF-8 编码的 CSV，单文件不超过 5MB、单次不超过 2000 行；
+        水库名称需与系统内完全一致，时间格式为 <code>yyyy-MM-dd HH:mm:ss</code>，且不得晚于当前时间。
+      </p>
+      <div class="import-actions">
+        <el-button :icon="Download" @click="handleDownloadTemplate">下载导入模板</el-button>
+        <span class="import-tip">建议先下载模板填写；导出的文件也可原样导回</span>
+      </div>
+
+      <el-upload
+        ref="importUploadRef"
+        drag
+        action="#"
+        accept=".csv"
+        :auto-upload="false"
+        :show-file-list="false"
+        :on-change="handleFileChange"
+      >
+        <el-icon class="import-upload-icon"><Upload /></el-icon>
+        <div class="el-upload__text">将 CSV 文件拖到此处，或<em>点击选择</em></div>
+      </el-upload>
+
+      <div v-if="importing" v-loading="importing" class="import-loading">正在逐行校验并导入…</div>
+
+      <div v-if="importResult" class="import-result">
+        <div class="import-summary">
+          <span>共处理 <b>{{ importResult.successCount + importResult.failCount }}</b> 行</span>
+          <span class="import-ok">成功 <b>{{ importResult.successCount }}</b> 行</span>
+          <span v-if="importResult.failCount" class="import-fail">失败 <b>{{ importResult.failCount }}</b> 行</span>
+        </div>
+        <el-alert
+          v-if="importResult.overThresholdCount"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="import-alert"
+          :title="`本次导入的 ${importResult.successCount} 条数据中，有 ${importResult.overThresholdCount} 条达到警戒阈值`"
+          description="导入不会自动生成预警，避免一次涌入过多记录淹没预警列表。如需生成预警，可在列表中对这条数据点「编辑」再保存，系统会按最新值重算。"
+        />
+        <div v-if="importResult.errors?.length" class="import-errors">
+          <div class="import-errors-title">
+            <span>错误明细（行号为文件实际行号，表头为第 1 行）</span>
+            <span v-if="importResult.failCount > importResult.errors.length">
+              仅显示前 {{ importResult.errors.length }} 条
+            </span>
+          </div>
+          <ul>
+            <li v-for="item in importResult.errors" :key="item.row">
+              <span class="import-row">第 {{ item.row }} 行</span>
+              <span>{{ item.message }}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="importVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -527,6 +654,95 @@ async function handleDelete(row) {
 .stats-item b {
   font-size: var(--app-font-title);
   color: var(--el-text-color-primary);
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.import-tip {
+  color: var(--el-text-color-secondary);
+  font-size: var(--app-font-caption);
+}
+
+.import-upload-icon {
+  margin-bottom: var(--app-space-2);
+  color: var(--el-text-color-placeholder);
+}
+
+.import-loading {
+  min-height: 48px;
+  margin-top: var(--app-space-4);
+  color: var(--el-text-color-secondary);
+  font-size: var(--app-font-label);
+}
+
+.import-result {
+  margin-top: var(--app-space-4);
+}
+
+.import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-4);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--app-radius-lg);
+  font-size: var(--app-font-label);
+}
+
+.import-ok b { color: var(--el-color-success); }
+.import-fail b { color: var(--el-color-danger); }
+
+.import-alert {
+  margin-top: var(--app-space-3);
+}
+
+.import-errors {
+  margin-top: var(--app-space-3);
+}
+
+.import-errors-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
+  color: var(--el-text-color-secondary);
+  font-size: var(--app-font-caption);
+}
+
+.import-errors ul {
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--app-radius-lg);
+  list-style: none;
+  font-size: var(--app-font-label);
+}
+
+.import-errors li {
+  display: flex;
+  gap: var(--app-space-3);
+  padding: var(--app-space-2) var(--app-space-4);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.import-errors li:last-child {
+  border-bottom: 0;
+}
+
+.import-row {
+  flex: none;
+  min-width: 68px;
+  color: var(--el-color-danger);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {

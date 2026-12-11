@@ -18,6 +18,10 @@ request.interceptors.request.use((config) => {
 request.interceptors.response.use(
   (response) => {
     const body = response.data
+    // 下载类接口（CSV 模板/导出）返回 Blob，没有统一响应包装，直接交给调用方
+    if (body instanceof Blob) {
+      return body
+    }
     if (body && typeof body === 'object' && 'code' in body) {
       if (body.code === 200) {
         return body.data
@@ -27,9 +31,19 @@ request.interceptors.response.use(
     }
     return body
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status
-    const message = error.response?.data?.message
+    let message = error.response?.data?.message
+    // 下载接口出错时后端仍返回 JSON，但 responseType=blob 会把它包成 Blob，
+    // 必须读出来才能弹出「超过 1000 行」这类具体提示
+    const errorData = error.response?.data
+    if (errorData instanceof Blob) {
+      try {
+        message = JSON.parse(await errorData.text())?.message || message
+      } catch {
+        message = undefined
+      }
+    }
     if (status === 401) {
       const userStore = useUserStore()
       userStore.clear()

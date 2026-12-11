@@ -44,4 +44,11 @@ public interface IMonitorDataRepository {
 
     /** 判重：同一水库同一时刻且未作废 */
     boolean existsByReservoirAndTime(Long reservoirId, LocalDateTime monitorTime);
+
+    /**
+     * 导出用：按筛选条件取前 limit 行（按监测时间倒序）。
+     * 调用方传 limit = 上限 + 1，据此判断是否超限，避免多打一次 count。
+     */
+    List<MonitorDataEntity> findForExport(Long reservoirId, LocalDateTime startTime,
+                                         LocalDateTime endTime, int limit);
 }

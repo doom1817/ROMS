@@ -157,6 +157,15 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
                 .eq(MonitorDataPO::getMonitorTime, monitorTime)) > 0;
     }
 
+    @Override
+    public List<MonitorDataEntity> findForExport(Long reservoirId, LocalDateTime startTime,
+                                                 LocalDateTime endTime, int limit) {
+        // 复用列表的时间范围条件（含 voided = 0 与倒序），导出与页面所见保持一致
+        return mapper.selectList(timeScopeWrapper(reservoirId, startTime, endTime)
+                .last("LIMIT " + Math.max(limit, 1)))
+                .stream().map(this::toEntity).toList();
+    }
+
     private LambdaQueryWrapper<MonitorDataPO> timeScopeWrapper(Long reservoirId,
                                                                LocalDateTime startTime,
                                                                LocalDateTime endTime) {

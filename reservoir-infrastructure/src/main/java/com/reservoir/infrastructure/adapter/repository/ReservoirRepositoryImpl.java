@@ -112,6 +112,17 @@ public class ReservoirRepositoryImpl implements IReservoirRepository {
                         .eq(AiReportPO::getReservoirId, reservoirId)) > 0;
     }
 
+    @Override
+    public Optional<ReservoirEntity> findByReservoirName(String reservoirName) {
+        if (reservoirName == null || reservoirName.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(reservoirMapper.selectOne(new LambdaQueryWrapper<ReservoirPO>()
+                        .eq(ReservoirPO::getReservoirName, reservoirName.trim())
+                        .last("LIMIT 1")))
+                .map(this::toEntity);
+    }
+
     private LambdaQueryWrapper<ReservoirPO> keywordWrapper(String keyword) {
         LambdaQueryWrapper<ReservoirPO> w = new LambdaQueryWrapper<>();
         // 与旧实现保持一致：只按水库名称模糊搜索
