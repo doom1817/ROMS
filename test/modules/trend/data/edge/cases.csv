@@ -1,0 +1,6 @@
+case,samples,gap_minutes,note
+samples_4,4,60,边界用例，期望见 evaluate.py
+samples_5,5,60,边界用例，期望见 evaluate.py
+samples_6,6,60,边界用例，期望见 evaluate.py
+gap_180,10,180,边界用例，期望见 evaluate.py
+gap_181,10,181,边界用例，期望见 evaluate.py

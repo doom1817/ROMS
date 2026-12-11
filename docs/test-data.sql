@@ -510,3 +510,40 @@ UNION ALL SELECT 'ai_report', COUNT(*), CONCAT('日报 ', SUM(report_type = '日
   FROM ai_report WHERE FIND_IN_SET(reservoir_id, @seed_ids);
 
 DROP TEMPORARY TABLE IF EXISTS tmp_seed_reservoir;
+
+-- ============================================================
+-- P0 趋势提示演示序列（白沙河水库）
+-- 24 小时内每小时一条，共 25 条；水位 147.60 → 148.368 m（+0.032 m/h），
+-- 警戒水位 148.50 m。窗口右端取 2026-09-21 00:00，
+-- 外推 6h = 148.56 m 越限，预计约 5h 后接近警戒，可稳定触发趋势提示。
+-- 该序列与 9-19 的存量数据间隔 12h，但恰好落在 24h 分析窗口之外，
+-- 不会触发 GAP_TOO_LARGE。
+-- ============================================================
+SET @trend_rsv = (SELECT id FROM reservoir_info WHERE reservoir_name = '白沙河水库' LIMIT 1);
+
+DROP TEMPORARY TABLE IF EXISTS tmp_trend_seq;
+CREATE TEMPORARY TABLE tmp_trend_seq (n INT NOT NULL);
+INSERT INTO tmp_trend_seq (n) VALUES
+ (0),(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),
+ (13),(14),(15),(16),(17),(18),(19),(20),(21),(22),(23),(24);
+
+INSERT INTO monitor_data (reservoir_id, monitor_time, water_level, rainfall,
+                          storage_capacity, data_source, remark)
+SELECT @trend_rsv,
+       DATE_ADD('2026-09-20 00:00:00', INTERVAL n HOUR),
+       ROUND(147.60 + 0.032 * n, 2),
+       NULL,
+       ROUND(8000 + 12 * n, 2),
+       '趋势演示',
+       CONCAT('P0趋势演示 第 ', n, ' 小时')
+  FROM tmp_trend_seq;
+
+DROP TEMPORARY TABLE IF EXISTS tmp_trend_seq;
+
+SELECT COUNT(*) AS trend_demo_points,
+       MIN(monitor_time) AS window_start,
+       MAX(monitor_time) AS window_end,
+       MIN(water_level) AS first_level,
+       MAX(water_level) AS last_level
+  FROM monitor_data
+ WHERE reservoir_id = @trend_rsv AND data_source = '趋势演示';

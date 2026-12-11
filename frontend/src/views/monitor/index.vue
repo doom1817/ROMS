@@ -6,6 +6,7 @@ import {
   createMonitorData,
   deleteMonitorData,
   getMonitorStatistics,
+  getTrendHint,
   listMonitorData,
   updateMonitorData,
 } from '@/api/monitor'
@@ -22,6 +23,8 @@ const { options: reservoirOptions, optionMap, load: loadOptions, nameOf } = useR
 
 const statistics = ref(null)
 const statisticsLoading = ref(false)
+const trendHint = ref(null)
+const trendLoading = ref(false)
 
 const {
   loading,
@@ -55,7 +58,23 @@ async function loadStatistics() {
   }
 }
 
-watch(() => query.reservoirId, loadStatistics)
+watch(() => query.reservoirId, () => {
+  loadStatistics()
+  loadTrendHint()
+})
+
+async function loadTrendHint() {
+  if (!query.reservoirId) {
+    trendHint.value = null
+    return
+  }
+  trendLoading.value = true
+  try {
+    trendHint.value = await getTrendHint(query.reservoirId)
+  } finally {
+    trendLoading.value = false
+  }
+}
 
 onMounted(async () => {
   await loadOptions()
@@ -235,6 +254,20 @@ async function handleDelete(row) {
         <span class="stats-item"><small>平均雨量</small><b class="cell-numeric">{{ statistics.averageRainfall ?? '—' }}</b><em>mm</em></span>
       </div>
 
+      <!-- 水位趋势：不可估计时明确显示原因，不显示 0、不复用上次结果 -->
+      <div v-if="query.reservoirId" v-loading="trendLoading" class="trend-strip">
+        <span class="trend-label"><i aria-hidden="true" />水位趋势</span>
+        <template v-if="trendHint && trendHint.estimable">
+          <span class="trend-item"><small>变化速率</small><b class="cell-numeric">+{{ trendHint.slope }}</b><em>m/h</em></span>
+          <span class="trend-item"><small>外推水位</small><b class="cell-numeric">{{ trendHint.forecastWaterLevel }}</b><em>m</em></span>
+          <span class="trend-item"><small>提前量</small><b class="cell-numeric">{{ trendHint.leadHours }}</b><em>h</em></span>
+          <span class="trend-item"><small>拟合优度</small><b class="cell-numeric">{{ trendHint.rSquared }}</b></span>
+          <span class="trend-item"><small>估计区间</small><b class="cell-numeric">{{ trendHint.intervalLower }} ~ {{ trendHint.intervalUpper }}</b><em>m</em></span>
+          <span class="trend-tag">{{ trendHint.strategy === 'QUADRATIC' ? '二次拟合' : '线性退化' }}</span>
+        </template>
+        <span v-else class="trend-reason">{{ trendHint?.reasonText || '暂不可估计' }}</span>
+      </div>
+
       <el-table :data="records" v-loading="loading">
         <el-table-column label="监测时间" min-width="150" fixed="left" class-name="cell-numeric">
           <template #default="{ row }">{{ formatTime(row.monitorTime) }}</template>
@@ -377,6 +410,67 @@ async function handleDelete(row) {
 
 .monitor-surface :deep(.el-card__body) {
   padding-top: var(--app-space-5);
+}
+
+.trend-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-4);
+  margin: 0 0 var(--app-space-4);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 1px solid rgba(8, 125, 128, 0.18);
+  border-radius: var(--app-radius-lg);
+  background: linear-gradient(108deg, rgba(255, 248, 232, 0.85), rgba(255, 255, 255, 0.65));
+  font-size: var(--app-font-label);
+}
+
+.trend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trend-label i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-warning);
+}
+
+.trend-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.trend-item small {
+  color: var(--el-text-color-secondary);
+}
+
+.trend-item b {
+  font-size: var(--app-font-value);
+  font-weight: 600;
+}
+
+.trend-item em {
+  color: var(--el-text-color-secondary);
+  font-style: normal;
+}
+
+.trend-tag {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--app-radius-sm);
+  background: rgba(8, 125, 128, 0.1);
+  color: var(--el-color-primary);
+}
+
+.trend-reason {
+  color: var(--el-text-color-secondary);
 }
 
 .stats-strip {

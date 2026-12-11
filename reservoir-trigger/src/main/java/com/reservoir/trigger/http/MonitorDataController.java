@@ -4,7 +4,9 @@ import com.reservoir.api.dto.MonitorDataCreateRequest;
 import com.reservoir.api.dto.MonitorDataResponse;
 import com.reservoir.api.dto.MonitorDataUpdateRequest;
 import com.reservoir.api.dto.MonitorStatisticsResponse;
+import com.reservoir.api.dto.TrendHintResponse;
 import com.reservoir.application.service.MonitorDataAppService;
+import com.reservoir.application.service.TrendAppService;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.trigger.assembler.ApiAssemblers;
 import com.reservoir.types.annotations.RequireRoles;
@@ -37,9 +39,11 @@ import java.time.LocalDateTime;
 public class MonitorDataController {
 
     private final MonitorDataAppService service;
+    private final TrendAppService trendAppService;
 
-    public MonitorDataController(MonitorDataAppService service) {
+    public MonitorDataController(MonitorDataAppService service, TrendAppService trendAppService) {
         this.service = service;
+        this.trendAppService = trendAppService;
     }
 
     @Operation(summary = "监测数据分页查询", description = "按监测时间倒序；时间格式 yyyy-MM-dd HH:mm:ss，开始时间不能晚于结束时间")
@@ -60,6 +64,16 @@ public class MonitorDataController {
     public ApiResponse<MonitorStatisticsResponse> statistics(@RequestParam Long reservoirId) {
         return ApiResponse.success(
                 ApiAssemblers.toStatisticsResponse(service.statistics(reservoirId)));
+    }
+
+    @Operation(summary = "水位趋势提示", description = "按该水库最近观测时刻向前取分析窗口（默认 24h），做时间衰减加权二次拟合，外推 6h 并与警戒水位比对。只计算不落库；estimable=false 时返回原因码与中文说明")
+    @GetMapping("/trend-hint")
+    public ApiResponse<TrendHintResponse> trendHint(
+            @RequestParam Long reservoirId,
+            @RequestParam(required = false) Integer analysisHours,
+            @RequestParam(required = false) Integer forecastHours) {
+        return ApiResponse.success(ApiAssemblers.toTrendHintResponse(
+                trendAppService.estimate(reservoirId, analysisHours, forecastHours)));
     }
 
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})

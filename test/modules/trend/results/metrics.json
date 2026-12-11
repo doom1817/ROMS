@@ -1,0 +1,142 @@
+{
+  "减速上涨|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 13,
+    "unavailable": 0,
+    "mae": 0.4815,
+    "bias": -0.4815,
+    "picp": null
+  },
+  "减速上涨|B": {
+    "count": 30,
+    "lead_hours": 4.62,
+    "false_alarms": 14,
+    "misses": 0,
+    "unavailable": 0,
+    "mae": 0.378,
+    "bias": 0.3681,
+    "picp": 0.233
+  },
+  "加速上涨|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 17,
+    "unavailable": 0,
+    "mae": 0.3415,
+    "bias": -0.3415,
+    "picp": null
+  },
+  "加速上涨|B": {
+    "count": 30,
+    "lead_hours": 2.67,
+    "false_alarms": 0,
+    "misses": 8,
+    "unavailable": 0,
+    "mae": 0.0923,
+    "bias": -0.092,
+    "picp": 0.067
+  },
+  "匀速上涨|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 12,
+    "unavailable": 0,
+    "mae": 0.4646,
+    "bias": -0.4646,
+    "picp": null
+  },
+  "匀速上涨|B": {
+    "count": 30,
+    "lead_hours": 4.92,
+    "false_alarms": 1,
+    "misses": 0,
+    "unavailable": 0,
+    "mae": 0.0095,
+    "bias": -0.0009,
+    "picp": 0.933
+  },
+  "回落|A": {
+    "count": 30,
+    "lead_hours": 25,
+    "false_alarms": 0,
+    "misses": 0,
+    "unavailable": 0,
+    "mae": 0.4416,
+    "bias": 0.4416,
+    "picp": null
+  },
+  "回落|B": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 30,
+    "unavailable": 30,
+    "mae": null,
+    "bias": null,
+    "picp": null
+  },
+  "平稳|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 0,
+    "unavailable": 0,
+    "mae": 0.0142,
+    "bias": -0.0024,
+    "picp": null
+  },
+  "平稳|B": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 0,
+    "unavailable": 30,
+    "mae": null,
+    "bias": null,
+    "picp": null
+  },
+  "数据缺失|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 15,
+    "unavailable": 0,
+    "mae": 0.4327,
+    "bias": -0.4327,
+    "picp": null
+  },
+  "数据缺失|B": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 15,
+    "unavailable": 29,
+    "mae": 0.0113,
+    "bias": 0.0113,
+    "picp": 1.0
+  },
+  "波动|A": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 0,
+    "unavailable": 0,
+    "mae": 0.0126,
+    "bias": 0.0012,
+    "picp": null
+  },
+  "波动|B": {
+    "count": 30,
+    "lead_hours": 0.0,
+    "false_alarms": 0,
+    "misses": 0,
+    "unavailable": 30,
+    "mae": null,
+    "bias": null,
+    "picp": null
+  }
+}

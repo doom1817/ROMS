@@ -7,6 +7,7 @@ import com.reservoir.api.dto.HazardResponse;
 import com.reservoir.api.dto.InspectionResponse;
 import com.reservoir.api.dto.MonitorDataResponse;
 import com.reservoir.api.dto.MonitorStatisticsResponse;
+import com.reservoir.api.dto.TrendHintResponse;
 import com.reservoir.api.dto.WarningResponse;
 import com.reservoir.domain.ai.model.entity.AiReportEntity;
 import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
@@ -16,6 +17,7 @@ import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.entity.WarningEntity;
 import com.reservoir.domain.monitor.model.valobj.MonitorStatisticsVO;
+import com.reservoir.domain.monitor.model.valobj.TrendHintVO;
 import com.reservoir.types.common.PageResult;
 
 import java.util.function.Function;
@@ -38,6 +40,13 @@ public final class ApiAssemblers {
 
     public static MonitorStatisticsResponse toStatisticsResponse(MonitorStatisticsVO vo) {
         return new MonitorStatisticsResponse(vo.dataCount(), vo.maxWaterLevel(), vo.averageRainfall());
+    }
+
+    public static TrendHintResponse toTrendHintResponse(TrendHintVO v) {
+        return new TrendHintResponse(v.estimable(), v.reasonCode(), v.reasonText(), v.strategy(),
+                v.slope(), v.intercept(), v.curvature(), v.rSquared(), v.sampleCount(),
+                v.windowStart(), v.windowEnd(), v.currentWaterLevel(), v.forecastWaterLevel(),
+                v.intervalLower(), v.intervalUpper(), v.warningWaterLevel(), v.leadHours());
     }
 
     public static WarningResponse toWarningResponse(WarningEntity e) {

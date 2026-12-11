@@ -8,6 +8,10 @@ export function getMonitorStatistics(reservoirId) {
   return request.get('/monitor-data/statistics', { params: { reservoirId } })
 }
 
+export function getTrendHint(reservoirId, params = {}) {
+  return request.get('/monitor-data/trend-hint', { params: { reservoirId, ...params } })
+}
+
 export function createMonitorData(data) {
   return request.post('/monitor-data', data)
 }

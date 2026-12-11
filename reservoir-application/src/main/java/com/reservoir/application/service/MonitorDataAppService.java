@@ -69,6 +69,7 @@ public class MonitorDataAppService {
                 request.remark());
         MonitorDataEntity saved = monitorRepository.save(data);
         warningAppService.recomputeForMonitorData(saved, reservoir);
+        warningAppService.recomputeTrendHint(saved, reservoir);
         return saved;
     }
 
@@ -91,6 +92,7 @@ public class MonitorDataAppService {
 
         MonitorDataEntity updated = monitorRepository.save(existing);
         warningAppService.recomputeForMonitorData(updated, reservoir);
+        warningAppService.recomputeTrendHint(updated, reservoir);
         return updated;
     }
 

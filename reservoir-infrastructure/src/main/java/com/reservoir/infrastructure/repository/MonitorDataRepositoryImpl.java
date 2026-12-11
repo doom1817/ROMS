@@ -124,6 +124,16 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
     }
 
     @Override
+    public Optional<LocalDateTime> findLatestTime(Long reservoirId) {
+        MonitorDataPO latest = mapper.selectOne(new LambdaQueryWrapper<MonitorDataPO>()
+                .select(MonitorDataPO::getMonitorTime)
+                .eq(MonitorDataPO::getReservoirId, reservoirId)
+                .orderByDesc(MonitorDataPO::getMonitorTime)
+                .last("LIMIT 1"));
+        return latest == null ? Optional.empty() : Optional.ofNullable(latest.getMonitorTime());
+    }
+
+    @Override
     public boolean existsByReservoirAndTime(Long reservoirId, LocalDateTime monitorTime) {
         return mapper.selectCount(new LambdaQueryWrapper<MonitorDataPO>()
                 .eq(MonitorDataPO::getReservoirId, reservoirId)
