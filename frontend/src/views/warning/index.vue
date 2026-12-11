@@ -67,13 +67,12 @@ const saving = ref(false)
 const formRef = ref()
 const current = ref(null)
 const result = ref('')
+// P2 处置方式：已处理 / 无需处理 / 转隐患（默认已处理，兼容旧流程）
+const decision = ref('已处理')
+const hazardTitle = ref('')
+const hazardLevel = ref('一般')
 
-const rules = {
-  result: [
-    { required: true, message: '请填写处理结果', trigger: 'blur' },
-    { max: 500, message: '处理结果不超过 500 字', trigger: 'blur' },
-  ],
-}
+const HAZARD_LEVEL_OPTIONS = ['一般', '较大', '重大']
 
 // 快速填充短语：操作建议，不构成“已执行”的事实声明；
 // 仅写入同一个 result 字段，绝不自动提交，用户确认前仍可编辑（DESIGN §10）
@@ -100,15 +99,40 @@ const badgeSeverity = computed(() => (current.value ? rowSeverity(current.value)
 function openProcess(row) {
   current.value = row
   result.value = ''
+  decision.value = '已处理'
+  hazardLevel.value = '一般'
+  // 转隐患标题预填：类型 + 水库 + 日期，用户可改写（改进方案 §4.6）
+  hazardTitle.value = `${row.warningType}转隐患：${nameOf(row.reservoirId)} ${formatTime(row.createTime)?.slice(0, 10) || ''}`.slice(0, 100)
   dialogVisible.value = true
 }
+
+// 处置校验随处理方式切换：转隐患必填标题、result 可空；其余 result 必填
+const formRules = computed(() => ({
+  result: decision.value === '转隐患'
+    ? [{ max: 500, message: '处理结果不超过 500 字', trigger: 'blur' }]
+    : [
+        { required: true, message: decision.value === '无需处理' ? '请填写无需处理的原因' : '请填写处理结果', trigger: 'blur' },
+        { max: 500, message: '处理结果不超过 500 字', trigger: 'blur' },
+      ],
+  hazardTitle: decision.value === '转隐患'
+    ? [
+        { required: true, message: '请填写隐患标题', trigger: 'blur' },
+        { max: 100, message: '标题不超过 100 字', trigger: 'blur' },
+      ]
+    : [],
+}))
 
 async function handleProcess() {
   await formRef.value.validate()
   saving.value = true
   try {
-    await processWarning(current.value.id, result.value)
-    ElMessage.success('预警已处理')
+    const payload = { decision: decision.value, result: result.value || null }
+    if (decision.value === '转隐患') {
+      payload.hazardTitle = hazardTitle.value
+      payload.hazardLevel = hazardLevel.value
+    }
+    await processWarning(current.value.id, payload)
+    ElMessage.success(decision.value === '转隐患' ? '已转隐患，请在隐患管理跟进' : '预警已处理')
     dialogVisible.value = false
     await load()
   } finally {
@@ -303,6 +327,10 @@ async function handleProcess() {
           <dt>预警等级</dt>
           <dd>{{ current.warningLevel }}</dd>
         </div>
+        <div v-if="current?.processDecision" class="wo-fact">
+          <dt>处理方式</dt>
+          <dd>{{ current.processDecision }}<template v-if="current.hazardId"> · 隐患 #<span class="cell-numeric">{{ current.hazardId }}</span></template></dd>
+        </div>
         <div class="wo-fact">
           <dt>立案时间</dt>
           <dd class="cell-numeric">{{ formatTime(current?.createTime) || '—' }}</dd>
@@ -350,7 +378,22 @@ async function handleProcess() {
         </button>
       </div>
 
-      <el-form ref="formRef" :model="{ result }" :rules="rules" label-width="80px">
+      <el-form ref="formRef" :model="{ result, decision, hazardTitle }" :rules="formRules" label-width="80px">
+        <el-form-item label="处理方式">
+          <el-radio-group v-model="decision">
+            <el-radio-button value="已处理">直接处理</el-radio-button>
+            <el-radio-button value="无需处理">无需处理</el-radio-button>
+            <el-radio-button value="转隐患">转隐患</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="decision === '转隐患'" label="隐患标题" prop="hazardTitle">
+          <el-input v-model="hazardTitle" maxlength="100" show-word-limit placeholder="转出隐患的标题，可改写" />
+        </el-form-item>
+        <el-form-item v-if="decision === '转隐患'" label="隐患等级">
+          <el-radio-group v-model="hazardLevel">
+            <el-radio-button v-for="item in HAZARD_LEVEL_OPTIONS" :key="item" :value="item">{{ item }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="处置措施" prop="result">
           <el-input
             v-model="result"
@@ -358,7 +401,7 @@ async function handleProcess() {
             :rows="4"
             maxlength="500"
             show-word-limit
-            placeholder="填写处置措施与结论"
+            :placeholder="decision === '转隐患' ? '可补充处置说明（转隐患后到隐患管理跟进）' : decision === '无需处理' ? '填写不处理的原因' : '填写处置措施与结论'"
           />
         </el-form-item>
       </el-form>

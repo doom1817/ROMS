@@ -15,14 +15,11 @@ import com.reservoir.infrastructure.token.TokenService;
 import com.reservoir.types.common.RoleCodes;
 import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.exception.BusinessException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +28,8 @@ import java.util.stream.Collectors;
 
 /**
  * 用户应用服务：登录认证、用户维护与关联检查。
- * <p>密码当前为 SHA-256 摘要，与旧系统及演示数据保持一致；改进方案 P1a 阶段统一切换 bcrypt，
- * 届时在此替换摘要实现并重置演示账号哈希。
+ * <p>密码自 P1a 起采用 bcrypt（强度 10，带盐自适应散列）替代无盐 SHA-256；
+ * 登录失败统一提示"用户名或密码错误"，不区分账号不存在与密码错误。
  */
 @Service
 public class UserAppService {
@@ -45,25 +42,28 @@ public class UserAppService {
     private final IHazardRepository hazardRepository;
     private final IAiReportRepository aiReportRepository;
     private final TokenService tokenService;
+    private final PasswordEncoder passwordEncoder;
 
     public UserAppService(IUserRepository userRepository,
                           IRoleRepository roleRepository,
                           IInspectionRepository inspectionRepository,
                           IHazardRepository hazardRepository,
                           IAiReportRepository aiReportRepository,
-                          TokenService tokenService) {
+                          TokenService tokenService,
+                          PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.inspectionRepository = inspectionRepository;
         this.hazardRepository = hazardRepository;
         this.aiReportRepository = aiReportRepository;
         this.tokenService = tokenService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     public Map<String, Object> login(String username, String password) {
         SysUserEntity user = userRepository.findByUsername(username).orElse(null);
         if (user == null || user.getStatus() == null || user.getStatus() != 1
-                || !sha256(password).equalsIgnoreCase(user.getPasswordHash())) {
+                || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new BusinessException(401, "用户名或密码错误");
         }
         String roleCode = roleCodeOf(user.getRoleId());
@@ -110,7 +110,7 @@ public class UserAppService {
         user.setPhone(request.phone());
         user.setRoleId(request.roleId());
         user.setStatus(1);
-        user.setPasswordHash(sha256(StringUtils.hasText(request.password())
+        user.setPasswordHash(passwordEncoder.encode(StringUtils.hasText(request.password())
                 ? request.password() : DEFAULT_PASSWORD));
         SysUserEntity saved = userRepository.save(user);
         return detail(saved.getId());
@@ -139,7 +139,7 @@ public class UserAppService {
     @Transactional
     public void resetPassword(Long id, PasswordResetRequest request) {
         SysUserEntity user = requireUser(id);
-        user.setPasswordHash(sha256(request.newPassword()));
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
         tokenService.removeByUserId(id);
     }
@@ -200,15 +200,5 @@ public class UserAppService {
         return new UserResponse(user.getId(), user.getUsername(), user.getRealName(),
                 user.getPhone(), user.getRoleId(), roleNames.get(user.getRoleId()),
                 user.getStatus(), user.getCreateTime());
-    }
-
-    private static String sha256(String text) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(text.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

@@ -57,6 +57,14 @@ public final class DictEnums {
         public String getCode() { return code; }
     }
 
+    /** 预警处理方式（P2）：转隐患为默认"已处理"之外的处置出口 */
+    public enum WarningProcessDecision {
+        PROCESSED("已处理"), NO_NEED("无需处理"), TRANSFER("转隐患");
+        private final String code;
+        WarningProcessDecision(String code) { this.code = code; }
+        public String getCode() { return code; }
+    }
+
     /** 预警等级 */
     public enum WarningLevel {
         SEVERE("严重"), GENERAL("一般"), HINT("提示");

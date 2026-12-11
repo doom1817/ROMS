@@ -6,6 +6,7 @@ import com.reservoir.api.dto.HazardProcessRequest;
 import com.reservoir.api.dto.HazardRecheckRequest;
 import com.reservoir.api.dto.HazardResponse;
 import com.reservoir.api.dto.HazardSubmitRequest;
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.application.service.HazardAppService;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.trigger.assembler.ApiAssemblers;
@@ -43,7 +44,7 @@ public class HazardController {
         this.service = service;
     }
 
-    @Operation(summary = "隐患分页查询", description = "按上报时间倒序，支持水库/等级/处理状态过滤；等级：一般/较大/重大，处理状态：待处理/处理中/已处理。INSPECTOR 强制只返回本人上报的记录")
+    @Operation(summary = "隐患分页查询", description = "按上报时间倒序，支持水库/等级/处理状态/责任人/只看逾期过滤；等级：一般/较大/重大，处理状态：待处理/处理中/待复核/已处理。INSPECTOR 只返回本人上报或指派给本人的记录")
     @GetMapping
     public ApiResponse<PageResult<HazardResponse>> list(
             @RequestParam(required = false) Long reservoirId,
@@ -116,6 +117,17 @@ public class HazardController {
             @Valid @RequestBody HazardProcessRequest request,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
         service.process(id, request, user);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "作废隐患", description = "需要 ADMIN 或 MANAGER 角色；误报隐患逻辑作废（必须填原因），记录保留证据、列表与统计不再计入；二次作废返回 409")
+    @PostMapping("/{id}/void")
+    public ApiResponse<Void> voidHazard(
+            @PathVariable Long id,
+            @Valid @RequestBody VoidRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.voidHazard(id, request, user);
         return ApiResponse.success(null);
     }
 }

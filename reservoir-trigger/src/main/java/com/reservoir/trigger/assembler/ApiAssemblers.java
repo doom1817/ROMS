@@ -53,12 +53,14 @@ public final class ApiAssemblers {
         return new WarningResponse(e.getId(), e.getReservoirId(), e.getMonitorDataId(),
                 e.getWarningType(), e.getWarningValue(), e.getWarningThreshold(),
                 e.getWarningLevel(), e.getWarningContent(), e.getProcessStatus(),
-                e.getHandlerId(), e.getProcessResult(), e.getCreateTime(), e.getProcessTime());
+                e.getHandlerId(), e.getProcessResult(), e.getCreateTime(), e.getProcessTime(),
+                e.getHazardId(), e.getProcessDecision());
     }
 
     public static HazardResponse toHazardResponse(HazardEntity e) {
         return new HazardResponse(e.getId(), e.getReservoirId(), e.getReporterId(),
                 e.getHazardTitle(), e.getHazardContent(), e.getHazardLevel(),
+                e.getLocation(),
                 e.getProcessStatus(), e.getHandlerId(), e.getHandleResult(),
                 e.getReportTime(), e.getHandleTime(),
                 e.getPriority(), e.getAssigneeId(), e.getAssignTime(), e.getDueDate(),

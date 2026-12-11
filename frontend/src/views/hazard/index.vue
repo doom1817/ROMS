@@ -60,6 +60,7 @@ const form = reactive({
   hazardTitle: '',
   hazardContent: '',
   hazardLevel: '一般',
+  location: '',
 })
 
 const rules = {
@@ -69,6 +70,7 @@ const rules = {
     { max: 100, message: '标题不超过 100 字', trigger: 'blur' },
   ],
   hazardContent: [{ max: 500, message: '不超过 500 字', trigger: 'blur' }],
+  location: [{ max: 200, message: '位置不超过 200 字', trigger: 'blur' }],
 }
 
 function openCreate() {
@@ -77,6 +79,7 @@ function openCreate() {
     hazardTitle: '',
     hazardContent: '',
     hazardLevel: '一般',
+    location: '',
     attachmentIds: [],
   })
   dialogVisible.value = true
@@ -91,6 +94,7 @@ async function handleCreate() {
       hazardTitle: form.hazardTitle,
       hazardContent: form.hazardContent || null,
       hazardLevel: form.hazardLevel,
+      location: form.location || null,
       attachmentIds: form.attachmentIds.map((item) => item.fileId),
     })
     ElMessage.success('上报成功')
@@ -342,6 +346,9 @@ async function handleAction() {
               <el-radio-button v-for="item in levelOptions" :key="item" :value="item">{{ item }}</el-radio-button>
             </el-radio-group>
           </el-form-item>
+          <el-form-item label="隐患位置" prop="location">
+            <el-input v-model="form.location" maxlength="200" placeholder="如：溢洪道左岸、背水坡桩号 0+320" />
+          </el-form-item>
           <el-form-item label="隐患内容" prop="hazardContent">
             <el-input v-model="form.hazardContent" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="位置、现象、影响范围与建议措施" />
           </el-form-item>
@@ -382,6 +389,7 @@ async function handleAction() {
           <dd>{{ current.hazardContent }}</dd>
         </div>
         <div class="wo-fact"><dt>隐患等级</dt><dd>{{ current?.hazardLevel ?? '—' }}</dd></div>
+        <div class="wo-fact"><dt>位置</dt><dd>{{ current?.location || '—' }}</dd></div>
         <div class="wo-fact"><dt>当前状态</dt><dd>{{ current?.processStatus ?? '—' }}</dd></div>
         <div class="wo-fact"><dt>责任人</dt><dd>{{ current?.assigneeId ? '#' + current.assigneeId : '—' }}</dd></div>
         <div class="wo-fact"><dt>办理期限</dt><dd>{{ current?.dueDate || '—' }}</dd></div>

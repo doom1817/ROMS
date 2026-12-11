@@ -1,4 +1,4 @@
-package com.reservoir.infrastructure.repository;
+package com.reservoir.infrastructure.adapter.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;

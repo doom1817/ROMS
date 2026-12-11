@@ -1,4 +1,4 @@
-package com.reservoir.infrastructure.repository;
+package com.reservoir.infrastructure.adapter.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -7,6 +7,7 @@ import com.reservoir.domain.monitor.model.entity.WarningEntity;
 import com.reservoir.infrastructure.dao.mapper.WarningMapper;
 import com.reservoir.infrastructure.dao.po.WarningPO;
 import com.reservoir.types.enums.DictEnums;
+import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
@@ -40,6 +41,7 @@ public class WarningRepositoryImpl implements IWarningRepository {
         return mapper.selectCount(new LambdaQueryWrapper<WarningPO>()
                 .eq(WarningPO::getMonitorDataId, monitorDataId)
                 .eq(WarningPO::getWarningType, type.getCode())
+                .eq(WarningPO::getVoided, false)
                 .eq(WarningPO::getProcessStatus,
                         DictEnums.WarningProcessStatus.UNPROCESSED.getCode())) > 0;
     }
@@ -73,8 +75,9 @@ public class WarningRepositoryImpl implements IWarningRepository {
         WarningPO po = toPO(entity);
         if (po.getId() == null) {
             mapper.insert(po);
-        } else {
-            mapper.updateById(po);
+        } else if (mapper.updateById(po) == 0) {
+            // P1a 乐观锁：@Version 条件未命中即并发修改冲突
+            throw new BusinessException(409, "数据已被他人修改，请刷新后重试");
         }
         entity.setId(po.getId());
         return entity;
@@ -83,6 +86,7 @@ public class WarningRepositoryImpl implements IWarningRepository {
     @Override
     public long countUnprocessed() {
         return mapper.selectCount(new LambdaQueryWrapper<WarningPO>()
+                .eq(WarningPO::getVoided, false)
                 .eq(WarningPO::getProcessStatus,
                         DictEnums.WarningProcessStatus.UNPROCESSED.getCode()));
     }
@@ -91,6 +95,7 @@ public class WarningRepositoryImpl implements IWarningRepository {
                                                         String warningType, LocalDateTime startTime,
                                                         LocalDateTime endTime) {
         LambdaQueryWrapper<WarningPO> w = new LambdaQueryWrapper<>();
+        w.eq(WarningPO::getVoided, false);
         if (reservoirId != null) {
             w.eq(WarningPO::getReservoirId, reservoirId);
         }
@@ -125,8 +130,10 @@ public class WarningRepositoryImpl implements IWarningRepository {
         e.setProcessResult(p.getProcessResult());
         e.setCreateTime(p.getCreateTime());
         e.setProcessTime(p.getProcessTime());
-        e.setVersion(0);
-        e.setVoided(false);
+        e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
+        e.setVoided(Boolean.TRUE.equals(p.getVoided()));
+        e.setHazardId(p.getHazardId());
+        e.setProcessDecision(p.getProcessDecision());
         return e;
     }
 
@@ -145,6 +152,13 @@ public class WarningRepositoryImpl implements IWarningRepository {
         p.setProcessResult(e.getProcessResult());
         p.setCreateTime(e.getCreateTime());
         p.setProcessTime(e.getProcessTime());
+        p.setVersion(e.getVersion());
+        p.setVoided(e.isVoided());
+        p.setVoidReason(e.getVoidReason());
+        p.setVoidedBy(e.getVoidedBy());
+        p.setVoidTime(e.getVoidTime());
+        p.setHazardId(e.getHazardId());
+        p.setProcessDecision(e.getProcessDecision());
         return p;
     }
 }

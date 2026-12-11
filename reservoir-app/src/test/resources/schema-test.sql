@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS monitor_data (
     data_source VARCHAR(30) NOT NULL DEFAULT '人工录入',
     remark VARCHAR(200),
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废：误录数据保留证据、系统内纠正',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
     CONSTRAINT fk_monitor_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     INDEX idx_monitor_reservoir_time (reservoir_id, monitor_time)
 ) ENGINE=InnoDB COMMENT='水位雨量监测数据表';
@@ -83,11 +88,17 @@ CREATE TABLE IF NOT EXISTS inspection_record (
     status VARCHAR(30) NOT NULL DEFAULT '正常',
     attachment_url VARCHAR(255),
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
     CONSTRAINT fk_inspection_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='日常巡检记录表';
 
--- P1 表结构变更后需重建（无其他表外键引用 hazard_record）
+-- P1 表结构变更后需重建；P2 起 warning_record 外键引用 hazard_record，须先删预警表再重建
+DROP TABLE IF EXISTS warning_record;
 DROP TABLE IF EXISTS hazard_record;
 CREATE TABLE hazard_record (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -95,6 +106,7 @@ CREATE TABLE hazard_record (
     reporter_id BIGINT NOT NULL,
     hazard_title VARCHAR(100) NOT NULL,
     hazard_content VARCHAR(500),
+    location VARCHAR(200) COMMENT '隐患位置（开题⑪）',
     hazard_level VARCHAR(30) NOT NULL DEFAULT '一般',
     process_status VARCHAR(30) NOT NULL DEFAULT '待处理',
     handler_id BIGINT,
@@ -139,9 +151,17 @@ CREATE TABLE IF NOT EXISTS warning_record (
     monitor_data_id BIGINT COMMENT '关联的监测数据，用于预警去重与重算',
     handler_id BIGINT COMMENT '处理人',
     process_result VARCHAR(500) COMMENT '处理结果',
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
+    hazard_id BIGINT COMMENT 'P2：由该预警转出的隐患，只存预警侧避免双写不一致',
+    process_decision VARCHAR(20) COMMENT 'P2 处理方式：已处理/无需处理/转隐患',
     CONSTRAINT fk_warning_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_warning_monitor FOREIGN KEY (monitor_data_id) REFERENCES monitor_data(id) ON DELETE SET NULL,
     CONSTRAINT fk_warning_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_warning_hazard FOREIGN KEY (hazard_id) REFERENCES hazard_record(id) ON DELETE SET NULL,
     INDEX idx_warning_status (process_status),
     INDEX idx_warning_monitor (monitor_data_id, warning_type)
 ) ENGINE=InnoDB COMMENT='运行预警记录表';

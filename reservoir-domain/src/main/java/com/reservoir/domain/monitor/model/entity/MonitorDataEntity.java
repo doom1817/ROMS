@@ -1,5 +1,6 @@
 package com.reservoir.domain.monitor.model.entity;
 
+import com.reservoir.types.exception.BusinessException;
 import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -48,7 +49,7 @@ public class MonitorDataEntity {
 
     public void voidIt(Long userId, String reason) {
         if (voided) {
-            throw new IllegalStateException("监测数据已作废");
+            throw new BusinessException(409, "监测数据已作废");
         }
         this.voided = true;
         this.voidReason = reason;

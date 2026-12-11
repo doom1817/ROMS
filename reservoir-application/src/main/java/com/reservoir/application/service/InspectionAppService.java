@@ -2,6 +2,7 @@ package com.reservoir.application.service;
 
 import com.reservoir.api.dto.InspectionCreateRequest;
 import com.reservoir.api.dto.InspectionUpdateRequest;
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
 import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
@@ -83,6 +84,9 @@ public class InspectionAppService {
     @Transactional
     public InspectionEntity update(Long id, InspectionUpdateRequest request, LoginUser operator) {
         InspectionEntity existing = requireVisibleInspection(id, operator);
+        if (existing.isVoided()) {
+            throw new BusinessException(409, "巡检记录已作废，不可修改");
+        }
         requireReservoir(request.reservoirId());
         validateStatus(request.status());
 
@@ -105,6 +109,14 @@ public class InspectionAppService {
         requireInspection(id);
         fileAppService.deleteByTarget("INSPECTION", id);
         inspectionRepository.deleteById(id);
+    }
+
+    /** 逻辑作废（P1a）：误报巡检保留证据，列表与统计不再计入；二次作废返回 409 */
+    @Transactional
+    public void voidInspection(Long id, VoidRequest request, LoginUser operator) {
+        InspectionEntity record = requireInspection(id);
+        record.voidIt(operator.id(), request.reason());
+        inspectionRepository.save(record);
     }
 
     private boolean isInspector(LoginUser user) {

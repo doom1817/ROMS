@@ -5,14 +5,17 @@ import com.reservoir.api.dto.MonitorDataResponse;
 import com.reservoir.api.dto.MonitorDataUpdateRequest;
 import com.reservoir.api.dto.MonitorStatisticsResponse;
 import com.reservoir.api.dto.TrendHintResponse;
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.application.service.MonitorDataAppService;
 import com.reservoir.application.service.TrendAppService;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.trigger.assembler.ApiAssemblers;
+import com.reservoir.trigger.interceptor.AuthInterceptor;
 import com.reservoir.types.annotations.RequireRoles;
 import com.reservoir.types.common.ApiResponse;
 import com.reservoir.types.common.PageResult;
 import com.reservoir.types.common.RoleCodes;
+import com.reservoir.types.context.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -100,6 +104,17 @@ public class MonitorDataController {
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         service.delete(id);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "作废监测数据", description = "需要 ADMIN 或 MANAGER 角色；误录数据逻辑作废（必须填原因），同事务删除其未处理预警，列表/统计/趋势不再计入；二次作废返回 409")
+    @PostMapping("/{id}/void")
+    public ApiResponse<Void> voidData(
+            @PathVariable Long id,
+            @Valid @RequestBody VoidRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.voidData(id, request, user);
         return ApiResponse.success(null);
     }
 }

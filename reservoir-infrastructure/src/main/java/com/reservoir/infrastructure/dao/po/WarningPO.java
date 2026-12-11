@@ -3,6 +3,7 @@ package com.reservoir.infrastructure.dao.po;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import lombok.Data;
@@ -44,4 +45,19 @@ public class WarningPO {
     private LocalDateTime createTime;
 
     private LocalDateTime processTime;
+
+    @Version
+    private Integer version;
+
+    private Boolean voided;
+
+    private String voidReason;
+
+    private Long voidedBy;
+
+    private LocalDateTime voidTime;
+
+    private Long hazardId;
+
+    private String processDecision;
 }

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import * as echarts from 'echarts'
 import { ArrowRight, Search } from '@element-plus/icons-vue'
 import { getStatisticsOverview, getStatisticsTrend } from '@/api/statistics'
+import { getTrendHint } from '@/api/monitor'
 import { usePermission } from '@/composables/usePermission'
 import { useReservoirOptions } from '@/composables/useReservoirOptions'
 import { formatTime } from '@/utils/format'
@@ -67,6 +68,10 @@ const trendPoints = ref([])
 const trendLoading = ref(false)
 const trendEmpty = ref(false)
 
+// 水位趋势提示（通道二）：只依赖所选水库，不随时间范围筛选变化
+const trendHint = ref(null)
+const trendHintLoading = ref(false)
+
 const selectedReservoir = computed(() => (query.reservoirId ? optionMap.value[query.reservoirId] : null))
 
 const sortedPoints = computed(() =>
@@ -129,6 +134,21 @@ const trendReservoirName = computed(
 const trendMessage = computed(() => {
   if (!query.reservoirId) return '请先选择水库以查看监测趋势'
   return trendEmpty.value ? '所选时间范围内暂无监测数据' : ''
+})
+
+// 外推段几何：由速率反推外推终点时刻，供趋势图叠加虚线与外推时段带
+const forecastSegment = computed(() => {
+  const hint = trendHint.value
+  if (!hint?.estimable || !hint.windowEnd || hint.currentWaterLevel == null) return null
+  const rise = hint.forecastWaterLevel - hint.currentWaterLevel
+  const hours = hint.slope > 0 ? rise / hint.slope : null
+  if (!hours || hours <= 0 || hours > 48) return null
+  const endTime = new Date(hint.windowEnd).getTime() + hours * 3600 * 1000
+  if (!Number.isFinite(endTime)) return null
+  return {
+    from: [hint.windowEnd, hint.currentWaterLevel],
+    to: [formatPickerValue(new Date(endTime)), hint.forecastWaterLevel],
+  }
 })
 
 // 实时测项：从所选水库真实遥测通道派生（水位 / 雨量 / 库容）
@@ -385,9 +405,32 @@ function renderChart(points) {
         itemStyle: { color: `rgba(196,59,66,${activeMetric.value === 'attention' ? 0.14 : 0.05})` },
         data: [[{ yAxis: floodLimit.value }, { yAxis: 'max' }]],
       }
+      // 外推时段带：浅青竖带标出按趋势预测的临近窗口，警戒判定仍以红色 markArea 表达
+      if (forecastSegment.value) {
+        seriesItem.markArea.data.push([
+          { xAxis: forecastSegment.value.from[0], itemStyle: { color: 'rgba(8, 125, 128, 0.08)' } },
+          { xAxis: forecastSegment.value.to[0] },
+        ])
+      }
     }
     series.push(seriesItem)
   })
+
+  // 外推段虚线：从最新观测值延伸到预测水位，endLabel 注明「外推」，避免被误读为实测
+  if (forecastSegment.value) {
+    series.push({
+      name: '趋势外推',
+      type: 'line',
+      xAxisIndex: 0,
+      yAxisIndex: 0,
+      data: [forecastSegment.value.from, forecastSegment.value.to],
+      lineStyle: { width: 2, color: waterColor, type: 'dashed', opacity: 0.8 },
+      itemStyle: { color: waterColor },
+      showSymbol: false,
+      endLabel: { show: true, formatter: '外推', color: axisColor, fontSize: 10, distance: 6 },
+      z: 3,
+    })
+  }
 
   chart.setOption(
     {
@@ -466,6 +509,7 @@ async function loadTrend() {
   if (!query.reservoirId) {
     trendPoints.value = []
     trendEmpty.value = false
+    trendHint.value = null
     return
   }
   trendLoading.value = true
@@ -477,15 +521,33 @@ async function loadTrend() {
   } finally {
     trendLoading.value = false
   }
-}
-
-async function loadAll() {
-  await Promise.all([loadOverview(), loadTrend()])
-  if (canManage.value && query.reservoirId) {
+  await loadTrendHint()
+  // 水库下拉切换只触发 loadTrend，这里补齐图与仪表重绘，保持与查询按钮一致
+  if (canManage.value) {
     await nextTick()
     if (trendPoints.value.length) renderChart(trendPoints.value)
     renderGauge()
   }
+}
+
+async function loadTrendHint() {
+  if (!query.reservoirId) {
+    trendHint.value = null
+    return
+  }
+  trendHintLoading.value = true
+  try {
+    trendHint.value = await getTrendHint(query.reservoirId)
+  } catch {
+    // 请求失败时清空提示，界面回退到「暂不可估计」，不显示旧水库的结果
+    trendHint.value = null
+  } finally {
+    trendHintLoading.value = false
+  }
+}
+
+async function loadAll() {
+  await Promise.all([loadOverview(), loadTrend()])
 }
 
 function resizeCharts() {
@@ -742,6 +804,19 @@ onBeforeUnmount(() => {
           <span v-if="trendReservoirName" class="trend-reservoir">{{ trendReservoirName }}</span>
         </div>
       </template>
+      <!-- 水位趋势提示（通道二）：与监测页同一视觉语言；不可估计时显示原因文本 -->
+      <div v-if="query.reservoirId" v-loading="trendHintLoading" class="trend-strip">
+        <span class="trend-label"><i aria-hidden="true" />水位趋势</span>
+        <template v-if="trendHint && trendHint.estimable">
+          <span class="trend-item"><small>变化速率</small><b class="cell-numeric">+{{ trendHint.slope }}</b><em>m/h</em></span>
+          <span class="trend-item"><small>外推水位</small><b class="cell-numeric">{{ trendHint.forecastWaterLevel }}</b><em>m</em></span>
+          <span class="trend-item"><small>提前量</small><b class="cell-numeric">{{ trendHint.leadHours }}</b><em>h</em></span>
+          <span class="trend-item"><small>拟合优度</small><b class="cell-numeric">{{ trendHint.rSquared }}</b></span>
+          <span class="trend-item"><small>估计区间</small><b class="cell-numeric">{{ trendHint.intervalLower }} ~ {{ trendHint.intervalUpper }}</b><em>m</em></span>
+          <span class="trend-tag">{{ trendHint.strategy === 'QUADRATIC' ? '二次拟合' : '线性退化' }}</span>
+        </template>
+        <span v-else class="trend-reason">{{ trendHint?.reasonText || '暂不可估计' }}</span>
+      </div>
       <p class="chart-focus-line" aria-live="polite">{{ focusText }}</p>
       <el-empty v-if="trendMessage" :description="trendMessage" :image-size="80" />
       <div v-show="!trendMessage" ref="chartEl" class="trend-chart" />
@@ -1128,6 +1203,68 @@ onBeforeUnmount(() => {
 .trend-chart {
   width: 100%;
   height: 420px;
+}
+
+/* 水位趋势提示条：与监测页同一语言，琥珀警示面 + 明确原因文本，不显示 0 */
+.trend-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3) var(--app-space-4);
+  margin: 0 0 var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 1px solid rgba(8, 125, 128, 0.18);
+  border-radius: var(--app-radius-lg);
+  background: linear-gradient(108deg, rgba(255, 248, 232, 0.85), rgba(255, 255, 255, 0.65));
+  font-size: var(--app-font-label);
+}
+
+.trend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trend-label i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-warning);
+}
+
+.trend-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.trend-item small {
+  color: var(--el-text-color-secondary);
+}
+
+.trend-item b {
+  font-size: var(--app-font-value);
+  font-weight: 600;
+}
+
+.trend-item em {
+  color: var(--el-text-color-secondary);
+  font-style: normal;
+}
+
+.trend-tag {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--app-radius-sm);
+  background: rgba(8, 125, 128, 0.1);
+  color: var(--el-color-primary);
+}
+
+.trend-reason {
+  color: var(--el-text-color-secondary);
 }
 
 /* 实时测项 */

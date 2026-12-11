@@ -53,7 +53,7 @@ class FileUploadIntegrationTest {
         if (admin == null) {
             admin = new SysUserPO();
             admin.setUsername("file-admin");
-            admin.setPasswordHash("8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92");
+            admin.setPasswordHash("$2a$10$tI.ko8eR/baqKJ4l3LRvD.y7mpuX1Zhw8fMiXNrzPQ4.qejDw5xqO");
             admin.setRealName("文件测试管理员");
             admin.setRoleId(1L);
             admin.setStatus(1);

@@ -31,6 +31,8 @@ public class WarningEntity {
     private String voidReason;
     private Long voidedBy;
     private LocalDateTime voidTime;
+    private Long hazardId;
+    private String processDecision;
 
     /** 创建一个未处理预警 */
     public WarningEntity(Long reservoirId, Long monitorDataId, String warningType,
@@ -93,4 +95,6 @@ public class WarningEntity {
     public String getVoidReason() { return voidReason; }
     public Long getVoidedBy() { return voidedBy; }
     public LocalDateTime getVoidTime() { return voidTime; }
+    public Long getHazardId() { return hazardId; }
+    public String getProcessDecision() { return processDecision; }
 }

@@ -1,4 +1,4 @@
-package com.reservoir.infrastructure.repository;
+package com.reservoir.infrastructure.adapter.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -7,6 +7,7 @@ import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.inspection.model.entity.InspectionItemEntity;
 import com.reservoir.infrastructure.dao.mapper.InspectionMapper;
 import com.reservoir.infrastructure.dao.po.InspectionPO;
+import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
@@ -59,8 +60,9 @@ public class InspectionRepositoryImpl implements IInspectionRepository {
         InspectionPO po = toPO(entity);
         if (po.getId() == null) {
             mapper.insert(po);
-        } else {
-            mapper.updateById(po);
+        } else if (mapper.updateById(po) == 0) {
+            // P1a 乐观锁：@Version 条件未命中即并发修改冲突
+            throw new BusinessException(409, "数据已被他人修改，请刷新后重试");
         }
         entity.setId(po.getId());
         return entity;
@@ -80,6 +82,7 @@ public class InspectionRepositoryImpl implements IInspectionRepository {
     private LambdaQueryWrapper<InspectionPO> filterWrapper(Long reservoirId, Long inspectorId, String status,
                                                            LocalDateTime startTime, LocalDateTime endTime) {
         LambdaQueryWrapper<InspectionPO> w = new LambdaQueryWrapper<>();
+        w.eq(InspectionPO::getVoided, false);
         if (reservoirId != null) {
             w.eq(InspectionPO::getReservoirId, reservoirId);
         }
@@ -110,8 +113,8 @@ public class InspectionRepositoryImpl implements IInspectionRepository {
         e.setStatus(p.getStatus());
         e.setAttachmentUrl(p.getAttachmentUrl());
         e.setCreateTime(p.getCreateTime());
-        e.setVersion(0);
-        e.setVoided(false);
+        e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
+        e.setVoided(Boolean.TRUE.equals(p.getVoided()));
         return e;
     }
 
@@ -126,6 +129,11 @@ public class InspectionRepositoryImpl implements IInspectionRepository {
         p.setStatus(e.getStatus());
         p.setAttachmentUrl(e.getAttachmentUrl());
         p.setCreateTime(e.getCreateTime());
+        p.setVersion(e.getVersion());
+        p.setVoided(e.isVoided());
+        p.setVoidReason(e.getVoidReason());
+        p.setVoidedBy(e.getVoidedBy());
+        p.setVoidTime(e.getVoidTime());
         return p;
     }
 }

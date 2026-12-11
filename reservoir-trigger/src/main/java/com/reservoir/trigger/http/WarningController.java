@@ -1,5 +1,6 @@
 package com.reservoir.trigger.http;
 
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.api.dto.WarningProcessRequest;
 import com.reservoir.api.dto.WarningResponse;
 import com.reservoir.application.service.WarningAppService;
@@ -17,6 +18,7 @@ import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -56,13 +58,24 @@ public class WarningController {
     }
 
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
-    @Operation(summary = "处置预警", description = "需要 ADMIN 或 MANAGER 角色；处理人取当前登录用户，重复处理返回 409")
+    @Operation(summary = "处置预警", description = "需要 ADMIN 或 MANAGER 角色；decision 缺省按已处理路由（兼容旧请求体）；无需处理时必须填写原因；转隐患时在同一事务内创建待处理隐患并回填 hazard_id，重复处置返回 409")
     @PutMapping("/{id}/process")
     public ApiResponse<Void> process(
             @PathVariable Long id,
             @Valid @RequestBody WarningProcessRequest request,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
-        service.process(id, request.result(), user.id());
+        service.process(id, request, user);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "作废预警", description = "需要 ADMIN 或 MANAGER 角色；误报预警逻辑作废（必须填原因），记录保留证据、列表与统计不再计入；二次作废返回 409")
+    @PostMapping("/{id}/void")
+    public ApiResponse<Void> voidWarning(
+            @PathVariable Long id,
+            @Valid @RequestBody VoidRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.voidWarning(id, request, user);
         return ApiResponse.success(null);
     }
 }

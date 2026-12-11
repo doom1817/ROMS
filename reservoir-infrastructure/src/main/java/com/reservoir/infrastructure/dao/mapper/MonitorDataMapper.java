@@ -12,9 +12,9 @@ import org.apache.ibatis.annotations.Select;
  */
 @Mapper
 public interface MonitorDataMapper extends BaseMapper<MonitorDataPO> {
-    /** 按水库统计监测条数、最高水位、平均雨量。 */
+    /** 按水库统计监测条数、最高水位、平均雨量；统计口径排除作废数据（P1a）。 */
     @Select("SELECT COUNT(*) AS dataCount, COALESCE(MAX(water_level), 0) AS maxWaterLevel, "
             + "COALESCE(AVG(rainfall), 0) AS averageRainfall FROM monitor_data "
-            + "WHERE reservoir_id = #{reservoirId}")
+            + "WHERE reservoir_id = #{reservoirId} AND voided = 0")
     Map<String, Object> statistics(Long reservoirId);
 }

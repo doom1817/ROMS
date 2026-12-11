@@ -203,6 +203,25 @@ class HazardServiceImplTest {
         assertThat(capture().getProcessStatus()).isEqualTo("待复核");
     }
 
+    @Test
+    void shouldRejectUnknownPriorityOnAssign() {
+        // 优先级校验先于记录查询与责任人查询，因此不 stub 仓储
+        assertThatThrownBy(() -> service.assign(1L,
+                new HazardAssignRequest(3L, LocalDate.now().plusDays(1), "加急"), manager))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("内部优先级只允许：一般、紧急");
+        verify(hazardRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRequireResultOnPassReview() {
+        given("待复核");
+        assertThatThrownBy(() -> service.recheck(1L, new HazardRecheckRequest(true, "  "), manager))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("处理结果不能为空");
+        verify(hazardRepository, never()).save(any());
+    }
+
     private HazardEntity capture() {
         ArgumentCaptor<HazardEntity> captor = ArgumentCaptor.forClass(HazardEntity.class);
         verify(hazardRepository).save(captor.capture());

@@ -1,4 +1,4 @@
-package com.reservoir.infrastructure.repository;
+package com.reservoir.infrastructure.adapter.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -7,6 +7,7 @@ import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.infrastructure.dao.mapper.HazardMapper;
 import com.reservoir.infrastructure.dao.po.HazardPO;
 import com.reservoir.types.enums.DictEnums;
+import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -55,8 +56,9 @@ public class HazardRepositoryImpl implements IHazardRepository {
         HazardPO po = toPO(entity);
         if (po.getId() == null) {
             mapper.insert(po);
-        } else {
-            mapper.updateById(po);
+        } else if (mapper.updateById(po) == 0) {
+            // P1a 乐观锁：@Version 条件未命中即并发修改冲突（复核/处置高并发场景）
+            throw new BusinessException(409, "数据已被他人修改，请刷新后重试");
         }
         entity.setId(po.getId());
         return entity;
@@ -72,6 +74,7 @@ public class HazardRepositoryImpl implements IHazardRepository {
     @Override
     public long countUnprocessed() {
         return mapper.selectCount(new LambdaQueryWrapper<HazardPO>()
+                .eq(HazardPO::getVoided, false)
                 .ne(HazardPO::getProcessStatus, DictEnums.HazardProcessStatus.PROCESSED.getCode()));
     }
 
@@ -86,6 +89,7 @@ public class HazardRepositoryImpl implements IHazardRepository {
                                                        Long viewerId, boolean inspectorScope,
                                                        Long assigneeId, boolean overdueOnly) {
         LambdaQueryWrapper<HazardPO> w = new LambdaQueryWrapper<>();
+        w.eq(HazardPO::getVoided, false);
         if (reservoirId != null) {
             w.eq(HazardPO::getReservoirId, reservoirId);
         }
@@ -96,7 +100,9 @@ public class HazardRepositoryImpl implements IHazardRepository {
             w.eq(HazardPO::getProcessStatus, status);
         }
         if (inspectorScope && viewerId != null) {
-            w.eq(HazardPO::getReporterId, viewerId);
+            // INSPECTOR 数据范围：本人上报 或 指派给本人（改进方案 §6.3，分派链路在查询环节不能断）
+            w.and(q -> q.eq(HazardPO::getReporterId, viewerId)
+                    .or().eq(HazardPO::getAssigneeId, viewerId));
         }
         if (assigneeId != null) {
             w.eq(HazardPO::getAssigneeId, assigneeId);
@@ -117,6 +123,7 @@ public class HazardRepositoryImpl implements IHazardRepository {
         e.setHazardTitle(p.getHazardTitle());
         e.setHazardContent(p.getHazardContent());
         e.setHazardLevel(p.getHazardLevel());
+        e.setLocation(p.getLocation());
         e.setProcessStatus(p.getProcessStatus());
         e.setHandlerId(p.getHandlerId());
         e.setHandleResult(p.getHandleResult());
@@ -148,6 +155,7 @@ public class HazardRepositoryImpl implements IHazardRepository {
         p.setHazardTitle(e.getHazardTitle());
         p.setHazardContent(e.getHazardContent());
         p.setHazardLevel(e.getHazardLevel());
+        p.setLocation(e.getLocation());
         p.setProcessStatus(e.getProcessStatus());
         p.setHandlerId(e.getHandlerId());
         p.setHandleResult(e.getHandleResult());

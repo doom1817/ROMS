@@ -49,6 +49,11 @@ CREATE TABLE IF NOT EXISTS monitor_data (
     data_source VARCHAR(30) NOT NULL DEFAULT '人工录入',
     remark VARCHAR(200),
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废：误录数据保留证据、系统内纠正',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
     CONSTRAINT fk_monitor_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     INDEX idx_monitor_reservoir_time (reservoir_id, monitor_time)
 ) ENGINE=InnoDB COMMENT='水位雨量监测数据表';
@@ -90,6 +95,11 @@ CREATE TABLE IF NOT EXISTS inspection_record (
     status VARCHAR(30) NOT NULL DEFAULT '正常',
     attachment_url VARCHAR(255),
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
     CONSTRAINT fk_inspection_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='日常巡检记录表';
@@ -100,6 +110,7 @@ CREATE TABLE IF NOT EXISTS hazard_record (
     reporter_id BIGINT NOT NULL,
     hazard_title VARCHAR(100) NOT NULL,
     hazard_content VARCHAR(500),
+    location VARCHAR(200) COMMENT '隐患位置（开题⑪）',
     hazard_level VARCHAR(30) NOT NULL DEFAULT '一般',
     process_status VARCHAR(30) NOT NULL DEFAULT '待处理',
     handler_id BIGINT,
@@ -146,9 +157,17 @@ CREATE TABLE IF NOT EXISTS warning_record (
     monitor_data_id BIGINT COMMENT '关联的监测数据，用于预警去重与重算',
     handler_id BIGINT COMMENT '处理人',
     process_result VARCHAR(500) COMMENT '处理结果',
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
+    hazard_id BIGINT COMMENT 'P2：由该预警转出的隐患，只存预警侧避免双写不一致',
+    process_decision VARCHAR(20) COMMENT 'P2 处理方式：已处理/无需处理/转隐患',
     CONSTRAINT fk_warning_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_warning_monitor FOREIGN KEY (monitor_data_id) REFERENCES monitor_data(id) ON DELETE SET NULL,
     CONSTRAINT fk_warning_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_warning_hazard FOREIGN KEY (hazard_id) REFERENCES hazard_record(id) ON DELETE SET NULL,
     INDEX idx_warning_status (process_status),
     INDEX idx_warning_monitor (monitor_data_id, warning_type)
 ) ENGINE=InnoDB COMMENT='运行预警记录表';
@@ -185,10 +204,11 @@ INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
     (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),
     (3, '巡检人员', 'INSPECTOR', '负责日常巡检和隐患上报');
 
+-- 演示账号密码均为 123456，哈希为 bcrypt(cost=10)（P1a 起替代无盐 SHA-256）
 INSERT IGNORE INTO sys_user (username, password_hash, real_name, phone, role_id) VALUES
-    ('admin', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '系统管理员', '13800000000', 1),
-    ('manager01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '演示水库管理员', '13800000001', 2),
-    ('inspector01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '演示巡检员', '13800000002', 3);
+    ('admin', '$2a$10$tI.ko8eR/baqKJ4l3LRvD.y7mpuX1Zhw8fMiXNrzPQ4.qejDw5xqO', '系统管理员', '13800000000', 1),
+    ('manager01', '$2a$10$tI.ko8eR/baqKJ4l3LRvD.y7mpuX1Zhw8fMiXNrzPQ4.qejDw5xqO', '演示水库管理员', '13800000001', 2),
+    ('inspector01', '$2a$10$tI.ko8eR/baqKJ4l3LRvD.y7mpuX1Zhw8fMiXNrzPQ4.qejDw5xqO', '演示巡检员', '13800000002', 3);
 
 INSERT IGNORE INTO reservoir_info (reservoir_name, location, management_unit, designed_capacity, normal_water_level, warning_water_level, warning_rainfall, description)
 VALUES ('示例水库', '示例省示例市', '示例水库管理处', 1280.00, 120.00, 125.00, 50.00, '用于系统演示的示例水库');

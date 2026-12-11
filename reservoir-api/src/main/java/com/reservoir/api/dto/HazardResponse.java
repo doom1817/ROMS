@@ -14,6 +14,7 @@ public record HazardResponse(
         String hazardTitle,
         String hazardContent,
         String hazardLevel,
+        String location,
         String processStatus,
         Long handlerId,
         String handleResult,

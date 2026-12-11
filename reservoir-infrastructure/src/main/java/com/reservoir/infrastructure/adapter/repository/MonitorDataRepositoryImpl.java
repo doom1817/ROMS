@@ -1,4 +1,4 @@
-package com.reservoir.infrastructure.repository;
+package com.reservoir.infrastructure.adapter.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -8,6 +8,7 @@ import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.valobj.MonitorStatisticsVO;
 import com.reservoir.infrastructure.dao.mapper.MonitorDataMapper;
 import com.reservoir.infrastructure.dao.po.MonitorDataPO;
+import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -19,8 +20,9 @@ import java.util.Optional;
 
 /**
  * 监测数据仓储实现。
- * <p>注意：当前 monitor_data 表尚无 voided 列，因此查询未附加 voided = 0 条件；
- * P1a 补列后需在此统一加上，否则趋势序列会被已作废的异常值污染。
+ * <p>P1a 起所有列表/统计/趋势查询统一排除 voided = 1；findById 保留作废记录用于详情追溯；
+ * save 更新路径手动携带 version 条件（整表覆盖需要显式 set null，不能走 updateById），
+ * 版本冲突返回 409。
  */
 @Repository
 public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
@@ -68,15 +70,26 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         } else {
             // 监测数据修改是整表单覆盖，连 null 也要写回库（例如清空备注），
             // 因此使用显式 set 而非 updateById（后者默认忽略 null 字段）。
-            mapper.update(null, new LambdaUpdateWrapper<MonitorDataPO>()
+            // 乐观锁：以读取时版本为条件，版本推进失败即并发冲突（P1a）。
+            Integer expected = po.getVersion() == null ? 0 : po.getVersion();
+            int updatedRows = mapper.update(null, new LambdaUpdateWrapper<MonitorDataPO>()
                     .eq(MonitorDataPO::getId, po.getId())
+                    .eq(MonitorDataPO::getVersion, expected)
                     .set(MonitorDataPO::getReservoirId, po.getReservoirId())
                     .set(MonitorDataPO::getMonitorTime, po.getMonitorTime())
                     .set(MonitorDataPO::getWaterLevel, po.getWaterLevel())
                     .set(MonitorDataPO::getRainfall, po.getRainfall())
                     .set(MonitorDataPO::getStorageCapacity, po.getStorageCapacity())
                     .set(MonitorDataPO::getDataSource, po.getDataSource())
-                    .set(MonitorDataPO::getRemark, po.getRemark()));
+                    .set(MonitorDataPO::getRemark, po.getRemark())
+                    .set(MonitorDataPO::getVersion, expected + 1)
+                    .set(MonitorDataPO::getVoided, po.getVoided())
+                    .set(MonitorDataPO::getVoidReason, po.getVoidReason())
+                    .set(MonitorDataPO::getVoidedBy, po.getVoidedBy())
+                    .set(MonitorDataPO::getVoidTime, po.getVoidTime()));
+            if (updatedRows == 0) {
+                throw new BusinessException(409, "数据已被他人修改，请刷新后重试");
+            }
         }
         entity.setId(po.getId());
         return entity;
@@ -89,7 +102,8 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
 
     @Override
     public long countAll() {
-        return mapper.selectCount(null);
+        return mapper.selectCount(new LambdaQueryWrapper<MonitorDataPO>()
+                .eq(MonitorDataPO::getVoided, false));
     }
 
     @Override
@@ -107,6 +121,7 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
     public List<MonitorDataEntity> findTrend(Long reservoirId, LocalDateTime startTime,
                                              LocalDateTime endTime, int limit) {
         LambdaQueryWrapper<MonitorDataPO> w = new LambdaQueryWrapper<MonitorDataPO>()
+                .eq(MonitorDataPO::getVoided, false)
                 .eq(MonitorDataPO::getReservoirId, reservoirId)
                 .ge(MonitorDataPO::getMonitorTime, startTime)
                 .le(MonitorDataPO::getMonitorTime, endTime)
@@ -135,7 +150,9 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
 
     @Override
     public boolean existsByReservoirAndTime(Long reservoirId, LocalDateTime monitorTime) {
+        // 判重只针对有效数据：作废后允许重新录入同一时刻的正确值
         return mapper.selectCount(new LambdaQueryWrapper<MonitorDataPO>()
+                .eq(MonitorDataPO::getVoided, false)
                 .eq(MonitorDataPO::getReservoirId, reservoirId)
                 .eq(MonitorDataPO::getMonitorTime, monitorTime)) > 0;
     }
@@ -144,6 +161,7 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
                                                                LocalDateTime startTime,
                                                                LocalDateTime endTime) {
         LambdaQueryWrapper<MonitorDataPO> w = new LambdaQueryWrapper<>();
+        w.eq(MonitorDataPO::getVoided, false);
         if (reservoirId != null) {
             w.eq(MonitorDataPO::getReservoirId, reservoirId);
         }
@@ -168,8 +186,8 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         e.setDataSource(p.getDataSource());
         e.setRemark(p.getRemark());
         e.setCreateTime(p.getCreateTime());
-        e.setVersion(0);
-        e.setVoided(false);
+        e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
+        e.setVoided(Boolean.TRUE.equals(p.getVoided()));
         return e;
     }
 
@@ -184,6 +202,11 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         p.setDataSource(e.getDataSource());
         p.setRemark(e.getRemark());
         p.setCreateTime(e.getCreateTime());
+        p.setVersion(e.getVersion());
+        p.setVoided(e.isVoided());
+        p.setVoidReason(e.getVoidReason());
+        p.setVoidedBy(e.getVoidedBy());
+        p.setVoidTime(e.getVoidTime());
         return p;
     }
 }

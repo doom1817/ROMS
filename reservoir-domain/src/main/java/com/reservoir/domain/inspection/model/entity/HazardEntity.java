@@ -129,11 +129,12 @@ public class HazardEntity {
         this.processStatus = "处理中";
     }
 
-    /** 复核通过：待复核 → 已处理 */
+    /** 复核通过：待复核 → 已处理（复核结论必填，改进方案 表 4-1） */
     public void passReview(Long reviewerId, String opinion) {
         if (!"待复核".equals(processStatus)) {
             throw new BusinessException(409, "只有待复核状态可以复核通过");
         }
+        requireResult(opinion);
         this.recheckId = reviewerId;
         this.recheckTime = LocalDateTime.now();
         this.recheckResult = opinion;

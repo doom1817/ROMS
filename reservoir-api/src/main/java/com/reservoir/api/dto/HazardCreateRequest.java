@@ -20,5 +20,7 @@ public record HazardCreateRequest(
         @Size(max = 500, message = "隐患内容不能超过500字")
         String hazardContent,
         String hazardLevel,
+        @Size(max = 200, message = "隐患位置不能超过200字")
+        String location,
         List<Long> attachmentIds) {
 }

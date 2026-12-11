@@ -4,9 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 预警响应视图，含处理人、处理结果与关联监测数据。
- *
- * @author kdoom
+ * 预警响应视图，含处理人、处理结果、关联监测数据与 P2 转隐患关联。
  */
 public record WarningResponse(
         Long id,
@@ -21,5 +19,7 @@ public record WarningResponse(
         Long handlerId,
         String processResult,
         LocalDateTime createTime,
-        LocalDateTime processTime) {
+        LocalDateTime processTime,
+        Long hazardId,
+        String processDecision) {
 }

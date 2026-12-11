@@ -38,13 +38,14 @@ export const HAZARD_PROCESS_STATUS_TAG = {
   已处理: 'success',
 }
 
-// ---- 预警类型 ----
-export const WARNING_TYPE_OPTIONS = ['水位预警', '雨量预警']
+// ---- 预警类型（水位趋势提示为通道二：尚未越限但按趋势可能临近）----
+export const WARNING_TYPE_OPTIONS = ['水位预警', '雨量预警', '水位趋势提示']
 
-// ---- 预警等级（水位超警戒为严重，雨量超预警值为一般）----
+// ---- 预警等级（水位超警戒为严重，雨量超预警值为一般，趋势提示为提示）----
 export const WARNING_LEVEL_TAG = {
   严重: 'danger',
   一般: 'warning',
+  提示: 'info',
 }
 
 // ---- 预警处理状态 ----

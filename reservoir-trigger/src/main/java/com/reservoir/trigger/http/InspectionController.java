@@ -3,6 +3,7 @@ package com.reservoir.trigger.http;
 import com.reservoir.api.dto.InspectionCreateRequest;
 import com.reservoir.api.dto.InspectionResponse;
 import com.reservoir.api.dto.InspectionUpdateRequest;
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.application.service.InspectionAppService;
 import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.trigger.assembler.ApiAssemblers;
@@ -93,6 +94,17 @@ public class InspectionController {
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         service.delete(id);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "作废巡检记录", description = "需要 ADMIN 或 MANAGER 角色；误报巡检逻辑作废（必须填原因），记录保留证据、列表不再计入；二次作废返回 409")
+    @PostMapping("/{id}/void")
+    public ApiResponse<Void> voidInspection(
+            @PathVariable Long id,
+            @Valid @RequestBody VoidRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.voidInspection(id, request, user);
         return ApiResponse.success(null);
     }
 }

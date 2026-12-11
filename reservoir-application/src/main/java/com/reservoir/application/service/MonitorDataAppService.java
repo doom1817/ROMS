@@ -2,12 +2,14 @@ package com.reservoir.application.service;
 
 import com.reservoir.api.dto.MonitorDataCreateRequest;
 import com.reservoir.api.dto.MonitorDataUpdateRequest;
+import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.valobj.MonitorStatisticsVO;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
 import com.reservoir.types.common.PageResult;
+import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,6 +79,9 @@ public class MonitorDataAppService {
     public MonitorDataEntity update(Long id, MonitorDataUpdateRequest request) {
         MonitorDataEntity existing = monitorRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
+        if (existing.isVoided()) {
+            throw new BusinessException(409, "监测数据已作废，不可修改");
+        }
         ReservoirEntity reservoir = requireReservoir(request.reservoirId());
         requireAnyMonitorValue(request.waterLevel(), request.rainfall(), request.storageCapacity());
 
@@ -102,6 +107,19 @@ public class MonitorDataAppService {
                 .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
         warningAppService.deleteUnprocessedByMonitorDataId(id);
         monitorRepository.deleteById(id);
+    }
+
+    /**
+     * 逻辑作废（P1a）：误录数据保留证据、列表与统计不再计入，
+     * 同事务删除其生成的未处理预警（已处理预警保留为历史），趋势窗口不再使用该数据。
+     */
+    @Transactional
+    public void voidData(Long id, VoidRequest request, LoginUser operator) {
+        MonitorDataEntity data = monitorRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
+        data.voidIt(operator.id(), request.reason());
+        monitorRepository.save(data);
+        warningAppService.deleteUnprocessedByMonitorDataId(id);
     }
 
     private ReservoirEntity requireReservoir(Long reservoirId) {

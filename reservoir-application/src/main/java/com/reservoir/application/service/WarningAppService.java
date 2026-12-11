@@ -1,5 +1,9 @@
 package com.reservoir.application.service;
 
+import com.reservoir.api.dto.VoidRequest;
+import com.reservoir.api.dto.WarningProcessRequest;
+import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.entity.WarningEntity;
@@ -7,6 +11,7 @@ import com.reservoir.domain.monitor.model.valobj.TrendHintVO;
 import com.reservoir.domain.monitor.service.WarningRule;
 import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
 import com.reservoir.types.common.PageResult;
+import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Service;
@@ -15,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 预警应用服务：阈值判警由 {@link WarningRule} 完成，本类只负责
@@ -24,12 +30,26 @@ import java.util.List;
 @Service
 public class WarningAppService {
 
+    private static final Set<String> ALLOWED_DECISIONS = Set.of(
+            DictEnums.WarningProcessDecision.PROCESSED.getCode(),
+            DictEnums.WarningProcessDecision.NO_NEED.getCode(),
+            DictEnums.WarningProcessDecision.TRANSFER.getCode());
+
+    private static final Set<String> ALLOWED_HAZARD_LEVELS = Set.of(
+            DictEnums.HazardLevel.GENERAL.getCode(),
+            DictEnums.HazardLevel.MAJOR.getCode(),
+            DictEnums.HazardLevel.CRITICAL.getCode());
+
     private final IWarningRepository warningRepository;
     private final TrendAppService trendAppService;
+    private final IHazardRepository hazardRepository;
 
-    public WarningAppService(IWarningRepository warningRepository, TrendAppService trendAppService) {
+    public WarningAppService(IWarningRepository warningRepository,
+                             TrendAppService trendAppService,
+                             IHazardRepository hazardRepository) {
         this.warningRepository = warningRepository;
         this.trendAppService = trendAppService;
+        this.hazardRepository = hazardRepository;
     }
 
     /** 监测数据新增/修改后重算预警：先删该数据未处理预警，再按最新值与阈值重建 */
@@ -85,12 +105,74 @@ public class WarningAppService {
         return new PageResult<>(records, total, current, size);
     }
 
-    /** 处置：未处理 → 已处理，重复处理抛 409，由领域实体保证状态不变量 */
+    /**
+     * 处置预警（P2 扩展）：decision 缺省"已处理"兼容旧请求体；
+     * 无需处理时 result 必填（记录不处理原因）；转隐患在同一事务内创建隐患记录并回填 hazard_id。
+     * 重复处置抛 409，由领域实体保证状态不变量。
+     */
     @Transactional
-    public void process(Long id, String result, Long handlerId) {
+    public void process(Long id, WarningProcessRequest request, LoginUser handler) {
         WarningEntity warning = warningRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(404, "预警不存在"));
-        warning.process(handlerId, result);
+        if (warning.isVoided()) {
+            throw new BusinessException(409, "预警已作废，不可处置");
+        }
+        String decision = request.decision() == null || request.decision().isBlank()
+                ? DictEnums.WarningProcessDecision.PROCESSED.getCode() : request.decision();
+        if (!ALLOWED_DECISIONS.contains(decision)) {
+            throw new BusinessException(400, "处理方式只允许：已处理、无需处理、转隐患");
+        }
+
+        switch (decision) {
+            case "转隐患" -> {
+                String title = request.hazardTitle();
+                if (title == null || title.isBlank()) {
+                    throw new BusinessException(400, "转隐患时必须填写隐患标题");
+                }
+                String level = request.hazardLevel() == null || request.hazardLevel().isBlank()
+                        ? DictEnums.HazardLevel.GENERAL.getCode() : request.hazardLevel();
+                if (!ALLOWED_HAZARD_LEVELS.contains(level)) {
+                    throw new BusinessException(400, "隐患等级只允许：一般、较大、重大");
+                }
+                if (request.result() != null && request.result().length() > 500) {
+                    throw new BusinessException(400, "处理结果不能超过500字");
+                }
+                // 单事务：先建隐患（reporter 取处置人、状态待处理），再回填预警并关闭
+                HazardEntity hazard = new HazardEntity(
+                        warning.getReservoirId(), handler.id(), title,
+                        warning.getWarningContent(), level, null);
+                HazardEntity saved = hazardRepository.save(hazard);
+                // 转隐患时 result 可选：空则写真实结论（转出的隐患编号），不虚构处置事实
+                String result = request.result() == null || request.result().isBlank()
+                        ? "转隐患跟进（隐患 #" + saved.getId() + "）" : request.result();
+                warning.process(handler.id(), result);
+                warning.setProcessDecision(DictEnums.WarningProcessDecision.TRANSFER.getCode());
+                warning.setHazardId(saved.getId());
+            }
+            case "无需处理" -> {
+                if (request.result() == null || request.result().isBlank()) {
+                    throw new BusinessException(400, "选择无需处理时必须填写原因");
+                }
+                warning.process(handler.id(), request.result());
+                warning.setProcessDecision(DictEnums.WarningProcessDecision.NO_NEED.getCode());
+            }
+            default -> {
+                if (request.result() == null || request.result().isBlank()) {
+                    throw new BusinessException(400, "处理结果不能为空");
+                }
+                warning.process(handler.id(), request.result());
+                warning.setProcessDecision(DictEnums.WarningProcessDecision.PROCESSED.getCode());
+            }
+        }
+        warningRepository.save(warning);
+    }
+
+    /** 逻辑作废（P1a）：误报预警保留证据，列表与统计不再计入 */
+    @Transactional
+    public void voidWarning(Long id, VoidRequest request, LoginUser operator) {
+        WarningEntity warning = warningRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "预警不存在"));
+        warning.voidIt(operator.id(), request.reason());
         warningRepository.save(warning);
     }
 }
