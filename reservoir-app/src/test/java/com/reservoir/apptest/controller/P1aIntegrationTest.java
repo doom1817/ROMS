@@ -123,25 +123,44 @@ class P1aIntegrationTest {
 
     // ---- bcrypt（P1a §6.1a）----
 
+    /** P1a 存量摘要平滑升级：旧无盐摘要可登录，并在成功后就地重写为 bcrypt，原口令不变 */
     @Test
-    void shouldRejectLegacySha256HashOnLogin() throws Exception {
-        Actor actor = createUser("p1abc", 2L);
-        // bcrypt 哈希登录成功（演示账号与测试常量同源）
-        mockMvc.perform(post("/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + userMapper.selectById(actor.id()).getUsername()
-                                + "\",\"password\":\"123456\"}"))
-                .andExpect(status().isOk());
-
-        // 将库中哈希替换为旧无盐 SHA-256 摘要后必须登录失败
+    void shouldUpgradeLegacySha256HashOnLogin() throws Exception {
+        Actor actor = createUser("p1a-legacy", 2L);
         SysUserPO row = userMapper.selectById(actor.id());
         row.setPasswordHash(LEGACY_SHA256_HASH);
         userMapper.updateById(row);
+
+        // 登录：旧摘要必须放行，否则存量用户会被整体锁在门外
+        MvcResult login = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(row.getUsername(), "123456")))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(login.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("token"));
+
+        // 登录成功后库中摘要已换成 bcrypt
+        String upgraded = userMapper.selectById(actor.id()).getPasswordHash();
+        assertTrue(upgraded.startsWith("$2a$") || upgraded.startsWith("$2b$") || upgraded.startsWith("$2y$"),
+                "存量摘要登录后应升级为 bcrypt");
+
+        // 只换存储形式，口令本身不变：错误口令仍然拒绝，且不会把错误口令写进库
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + row.getUsername() + "\",\"password\":\"123456\"}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("用户名或密码错误"));
+                        .content(loginBody(row.getUsername(), "wrong-pass")))
+                .andExpect(status().isUnauthorized());
+        assertEquals(upgraded, userMapper.selectById(actor.id()).getPasswordHash());
+
+        // 升级后再次登录仍然正常
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(row.getUsername(), "123456")))
+                .andExpect(status().isOk());
+    }
+
+    /** 登录请求体构造抽成方法，避免多处拼接出错 */
+    private String loginBody(String username, String rawPassword) {
+        return "{\"username\":\"" + username + "\",\"password\":\"" + rawPassword + "\"}";
     }
 
     // ---- 乐观锁（P1a §6.1b，仓储契约层模拟并发）----
