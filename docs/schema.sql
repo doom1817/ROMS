@@ -104,6 +104,19 @@ CREATE TABLE IF NOT EXISTS inspection_record (
     CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='日常巡检记录表';
 
+-- P5：巡检检查项。一条巡检记录对应若干检查项（坝体坝坡/泄水建筑物/库岸边坡/周边排水通道），
+-- 检查项随主记录整体替换，不单独维护；删除主记录时由应用层显式清理。
+CREATE TABLE IF NOT EXISTS inspection_item (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    inspection_id BIGINT NOT NULL,
+    item_type VARCHAR(50) NOT NULL COMMENT '坝体坝坡/泄水建筑物/库岸边坡/周边排水通道',
+    result VARCHAR(20) NOT NULL COMMENT '正常/异常/无法检查',
+    location VARCHAR(200) COMMENT '具体部位',
+    description VARCHAR(300),
+    CONSTRAINT fk_item_inspection FOREIGN KEY (inspection_id) REFERENCES inspection_record(id),
+    INDEX idx_item_inspection (inspection_id)
+) ENGINE=InnoDB COMMENT='巡检检查项表';
+
 CREATE TABLE IF NOT EXISTS hazard_record (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     reservoir_id BIGINT NOT NULL,

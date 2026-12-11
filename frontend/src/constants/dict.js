@@ -12,12 +12,17 @@ export const EQUIPMENT_STATUS_TAG = {
 }
 
 // ---- 巡检状态 ----
-export const INSPECTION_STATUS_OPTIONS = ['正常', '异常']
+// 巡检状态：无法检查用于"到了但没看清"，既不报异常也不能算正常
+export const INSPECTION_STATUS_OPTIONS = ['正常', '异常', '无法检查']
 
 export const INSPECTION_STATUS_TAG = {
   正常: 'success',
   异常: 'danger',
+  无法检查: 'warning',
 }
+
+// 巡检检查对象，顺序与后端 InspectionItems.ITEM_TYPES 保持一致
+export const INSPECTION_ITEM_TYPES = ['坝体坝坡', '泄水建筑物', '库岸边坡', '周边排水通道']
 
 // ---- 隐患等级 ----
 export const HAZARD_LEVEL_OPTIONS = ['一般', '较大', '重大']

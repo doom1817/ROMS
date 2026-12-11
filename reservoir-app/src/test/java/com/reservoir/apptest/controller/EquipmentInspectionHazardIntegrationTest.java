@@ -216,7 +216,7 @@ class EquipmentInspectionHazardIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reservoirId\":" + reservoirId + ",\"status\":\"坏\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("巡检状态只允许：正常、异常"));
+                .andExpect(jsonPath("$.message").value("巡检状态只允许：正常、异常、无法检查"));
         mockMvc.perform(post("/inspections").header("Authorization", "Bearer " + manager.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reservoirId\":999999}"))

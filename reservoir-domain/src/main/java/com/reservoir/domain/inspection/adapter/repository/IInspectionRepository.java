@@ -11,6 +11,13 @@ public interface IInspectionRepository {
     List<InspectionEntity> findPage(Long reservoirId, Long inspectorId, String status, java.time.LocalDateTime startTime, java.time.LocalDateTime endTime, int offset, int size);
     long countPage(Long reservoirId, Long inspectorId, String status, java.time.LocalDateTime startTime, java.time.LocalDateTime endTime);
     List<InspectionItemEntity> findItems(Long inspectionId);
+
+    /** 检查项只随主记录整体替换：先删后插，不做逐条更新 */
+    void replaceItems(Long inspectionId, List<InspectionItemEntity> items);
+
+    /** 删除主记录时一并清理检查项，避免留下孤儿行 */
+    void deleteItems(Long inspectionId);
+
     InspectionEntity save(InspectionEntity entity);
     void deleteById(Long id);
 

@@ -477,11 +477,51 @@
   }
 }
 
+/* ---- 巡检检查清单：一行一个检查对象 ----
+   对象名是这一行的锚点，左列定宽保证四行纵向对齐；
+   结果用分段按钮，位置与说明按可用宽度分配，说明最需要空间。 */
+.check-item {
+  display: grid;
+  grid-template-columns: 88px auto minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) 0;
+}
+
+.check-item + .check-item {
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.check-item-name {
+  font-size: var(--app-font-label);
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+.check-item-result {
+  flex-wrap: nowrap;
+}
+
+/* 推导出的主状态跟在说明文字后，不单独占一行 */
+.derived-status {
+  margin-left: var(--app-space-2);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .check-item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .check-item-name {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 640px) {
   .wo-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-
   .wo-stage {
     grid-template-columns: 12px 1fr;
   }

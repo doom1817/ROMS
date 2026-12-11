@@ -4,6 +4,7 @@ import com.reservoir.api.dto.AiReportResponse;
 import com.reservoir.api.dto.EquipmentMaintenanceResponse;
 import com.reservoir.api.dto.EquipmentResponse;
 import com.reservoir.api.dto.HazardResponse;
+import com.reservoir.api.dto.InspectionItemResponse;
 import com.reservoir.api.dto.InspectionResponse;
 import com.reservoir.api.dto.MonitorDataResponse;
 import com.reservoir.api.dto.MonitorStatisticsResponse;
@@ -14,12 +15,14 @@ import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
 import com.reservoir.domain.equipment.model.entity.MaintenanceEntity;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.inspection.model.entity.InspectionEntity;
+import com.reservoir.domain.inspection.model.entity.InspectionItemEntity;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.entity.WarningEntity;
 import com.reservoir.domain.monitor.model.valobj.MonitorStatisticsVO;
 import com.reservoir.domain.monitor.model.valobj.TrendHintVO;
 import com.reservoir.types.common.PageResult;
 
+import java.util.List;
 import java.util.function.Function;
 
 /**
@@ -69,9 +72,22 @@ public final class ApiAssemblers {
     }
 
     public static InspectionResponse toInspectionResponse(InspectionEntity e) {
+        return toInspectionResponse(e, List.of());
+    }
+
+    /** 列表接口不带检查项明细，传空集合避免前端额外判空 */
+    public static InspectionResponse toInspectionResponse(InspectionEntity e,
+                                                          List<InspectionItemEntity> items) {
         return new InspectionResponse(e.getId(), e.getReservoirId(), e.getInspectorId(),
                 e.getInspectionTime(), e.getInspectionContent(), e.getInspectionResult(),
-                e.getStatus(), e.getAttachmentUrl(), e.getCreateTime());
+                e.getStatus(), e.getAttachmentUrl(), e.getCreateTime(),
+                items == null ? List.of() : items.stream()
+                        .map(ApiAssemblers::toInspectionItemResponse).toList());
+    }
+
+    public static InspectionItemResponse toInspectionItemResponse(InspectionItemEntity e) {
+        return new InspectionItemResponse(e.getId(), e.getItemType(), e.getResult(),
+                e.getLocation(), e.getDescription());
     }
 
     public static EquipmentResponse toEquipmentResponse(EquipmentEntity e) {

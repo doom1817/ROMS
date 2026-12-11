@@ -26,5 +26,7 @@ public record InspectionUpdateRequest(
         String status,
         @Size(max = 255, message = "附件地址不能超过255字")
         String attachmentUrl,
-        List<Long> attachmentIds) {
+        List<Long> attachmentIds,
+        /** 检查项明细，整体替换旧明细；为 null 表示本次不改检查项 */
+        List<InspectionItemRequest> items) {
 }

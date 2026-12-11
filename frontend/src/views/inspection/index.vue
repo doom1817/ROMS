@@ -5,13 +5,18 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   createInspection,
   deleteInspection,
+  getInspection,
   listInspections,
   updateInspection,
 } from '@/api/inspection'
 import { usePagedList } from '@/composables/usePagedList'
 import { usePermission } from '@/composables/usePermission'
 import { useReservoirOptions } from '@/composables/useReservoirOptions'
-import { INSPECTION_STATUS_OPTIONS, INSPECTION_STATUS_TAG } from '@/constants/dict'
+import {
+  INSPECTION_ITEM_TYPES,
+  INSPECTION_STATUS_OPTIONS,
+  INSPECTION_STATUS_TAG,
+} from '@/constants/dict'
 import { formatTime } from '@/utils/format'
 import TableState from '@/components/TableState.vue'
 import ImageUploader from '@/components/ImageUploader.vue'
@@ -67,6 +72,7 @@ const form = reactive({
   inspectionResult: '',
   status: '正常',
   attachmentUrl: '',
+  items: [],
 })
 
 const rules = {
@@ -74,6 +80,40 @@ const rules = {
   inspectionContent: [{ max: 500, message: '不超过 500 字', trigger: 'blur' }],
   inspectionResult: [{ max: 500, message: '不超过 500 字', trigger: 'blur' }],
   attachmentUrl: [{ max: 255, message: '不超过 255 字', trigger: 'blur' }],
+}
+
+/** 四类检查对象的空行模板，与后端 InspectionItems.ITEM_TYPES 同序 */
+function emptyItems() {
+  return INSPECTION_ITEM_TYPES.map((itemType) => ({
+    itemType,
+    result: '正常',
+    location: '',
+    description: '',
+  }))
+}
+
+/**
+ * 由检查项推导状态，口径与后端 InspectionItems.deriveStatus 一致：
+ * 任一异常→异常；否则任一无法检查→无法检查；全正常→正常。
+ * 只用于界面即时回显，最终以服务端返回为准。
+ */
+const derivedStatus = computed(() => {
+  const results = form.items.map((item) => item.result)
+  if (!results.length) return null
+  if (results.includes('异常')) return '异常'
+  if (results.includes('无法检查')) return '无法检查'
+  return '正常'
+})
+
+/** 至少一项异常/无法检查时必须写说明，避免"异常"两个字查不出问题在哪 */
+function validateItemsFilled() {
+  for (const item of form.items) {
+    if (item.result !== '正常' && !item.description.trim()) {
+      ElMessage.warning(`${item.itemType} 为「${item.result}」时请填写检查说明`)
+      return false
+    }
+  }
+  return true
 }
 
 function openCreate() {
@@ -87,6 +127,7 @@ function openCreate() {
     status: '正常',
     attachmentUrl: '',
     attachmentIds: [],
+    items: emptyItems(),
   })
   dialogVisible.value = true
 }
@@ -101,24 +142,53 @@ async function openEdit(row) {
     inspectionResult: row.inspectionResult || '',
     status: row.status,
     attachmentUrl: row.attachmentUrl || '',
+    attachmentIds: [],
+    // 列表接口不带检查项明细，须取详情
+    items: [],
   })
-  const files = await listAttachments('INSPECTION', row.id)
+  const [detail, files] = await Promise.all([
+    getInspection(row.id),
+    listAttachments('INSPECTION', row.id),
+  ])
+  const saved = detail?.items ?? []
+  form.items = saved.length
+    ? saved.map((item) => ({
+        itemType: item.itemType,
+        result: item.result,
+        location: item.location || '',
+        description: item.description || '',
+      }))
+    : emptyItems()
   form.attachmentIds = files.map((a) => ({ fileId: a.id, url: a.url, caption: a.caption || '', available: a.available }))
   dialogVisible.value = true
 }
 
 async function handleSave() {
   await formRef.value.validate()
+  if (!validateItemsFilled()) {
+    return
+  }
   saving.value = true
   try {
+    // 未填写的检查项视为本次未检查，不提交空行
+    const items = form.items
+      .filter((item) => item.result)
+      .map((item) => ({
+        itemType: item.itemType,
+        result: item.result,
+        location: item.location || null,
+        description: item.description || null,
+      }))
     const data = {
       reservoirId: form.reservoirId,
       inspectionTime: form.inspectionTime || null,
       inspectionContent: form.inspectionContent || null,
       inspectionResult: form.inspectionResult || null,
-      status: form.status,
+      // 提交了检查项时状态由服务端推导，此字段仅用于校验不矛盾
+      status: items.length ? null : form.status,
       attachmentUrl: form.attachmentUrl || null,
       attachmentIds: form.attachmentIds.map((item) => item.fileId),
+      items,
     }
     if (isEdit.value) {
       await updateInspection(form.id, data)
@@ -200,9 +270,6 @@ async function handleDelete(row) {
             <el-button type="primary" :icon="Search" @click="search">查询</el-button>
             <el-button @click="reset">重置</el-button>
           </el-form-item>
-        <el-form-item label="现场照片">
-          <ImageUploader v-model="form.attachmentIds" />
-        </el-form-item>
         </el-form>
         <div class="page-actions">
           <el-button :icon="Refresh" @click="load">刷新</el-button>
@@ -222,7 +289,7 @@ async function handleDelete(row) {
         </el-table-column>
         <el-table-column prop="inspectionContent" label="巡检内容" min-width="180" show-overflow-tooltip />
         <el-table-column prop="inspectionResult" label="巡检结果" min-width="180" show-overflow-tooltip />
-        <el-table-column label="状态" width="80">
+        <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusTagType[row.status] || 'info'">{{ row.status }}</el-tag>
           </template>
@@ -271,7 +338,7 @@ async function handleDelete(row) {
     <el-dialog
       v-model="dialogVisible"
       :title="isEdit ? '编辑巡检记录' : '登记巡检记录'"
-      width="560px"
+      width="680px"
       destroy-on-close
     >
       <p class="dialog-hint">巡检人默认为当前登录用户，登记后不可转移。</p>
@@ -298,11 +365,39 @@ async function handleDelete(row) {
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="巡检状态" prop="status">
-            <el-radio-group v-model="form.status">
-              <el-radio-button v-for="item in statusOptions" :key="item" :value="item">{{ item }}</el-radio-button>
+        </div>
+
+        <!-- P5：主状态不再手填，由下面四类检查项推导，避免"有问题却记成正常" -->
+        <div class="form-group">
+          <p class="form-group-title">检查清单</p>
+          <p class="dialog-hint">
+            按对象逐项检查；有异常或无法检查的部位请写明位置与情况。
+            <span class="derived-status">
+              巡检状态：<el-tag :type="INSPECTION_STATUS_TAG[derivedStatus] || 'info'" size="small">
+                {{ derivedStatus || '—' }}
+              </el-tag>
+            </span>
+          </p>
+          <div v-for="item in form.items" :key="item.itemType" class="check-item">
+            <span class="check-item-name">{{ item.itemType }}</span>
+            <el-radio-group v-model="item.result" size="small" class="check-item-result">
+              <el-radio-button v-for="opt in statusOptions" :key="opt" :value="opt">{{ opt }}</el-radio-button>
             </el-radio-group>
-          </el-form-item>
+            <el-input
+              v-model="item.location"
+              size="small"
+              maxlength="200"
+              placeholder="具体部位，如大坝背水坡"
+              class="check-item-location"
+            />
+            <el-input
+              v-model="item.description"
+              size="small"
+              maxlength="300"
+              placeholder="检查说明"
+              class="check-item-desc"
+            />
+          </div>
         </div>
 
         <div class="form-group">
@@ -312,6 +407,9 @@ async function handleDelete(row) {
           </el-form-item>
           <el-form-item label="巡检结果" prop="inspectionResult">
             <el-input v-model="form.inspectionResult" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="发现的问题与结论" />
+          </el-form-item>
+          <el-form-item label="现场照片">
+            <ImageUploader v-model="form.attachmentIds" />
           </el-form-item>
           <el-form-item label="附件地址" prop="attachmentUrl">
             <el-input v-model="form.attachmentUrl" maxlength="255" placeholder="图片或文档链接" />

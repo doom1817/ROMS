@@ -97,6 +97,20 @@ CREATE TABLE IF NOT EXISTS inspection_record (
     CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='日常巡检记录表';
 
+-- P5：巡检检查项。必须放在 inspection_record 之后（外键依赖），并先删表再建，
+-- 因为 CREATE TABLE IF NOT EXISTS 不会为已存在的旧表补列。
+DROP TABLE IF EXISTS inspection_item;
+CREATE TABLE inspection_item (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    inspection_id BIGINT NOT NULL,
+    item_type VARCHAR(50) NOT NULL COMMENT '坝体坝坡/泄水建筑物/库岸边坡/周边排水通道',
+    result VARCHAR(20) NOT NULL COMMENT '正常/异常/无法检查',
+    location VARCHAR(200) COMMENT '具体部位',
+    description VARCHAR(300),
+    CONSTRAINT fk_item_inspection FOREIGN KEY (inspection_id) REFERENCES inspection_record(id),
+    INDEX idx_item_inspection (inspection_id)
+) ENGINE=InnoDB COMMENT='巡检检查项表';
+
 -- P1 表结构变更后需重建；P2 起 warning_record 外键引用 hazard_record，须先删预警表再重建
 DROP TABLE IF EXISTS warning_record;
 DROP TABLE IF EXISTS hazard_record;

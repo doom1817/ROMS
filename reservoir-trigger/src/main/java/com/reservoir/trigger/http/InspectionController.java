@@ -45,7 +45,7 @@ public class InspectionController {
         this.service = service;
     }
 
-    @Operation(summary = "巡检分页查询", description = "按巡检时间倒序，支持水库/巡检人/状态/时间范围过滤；状态：正常/异常。INSPECTOR 强制只返回本人记录")
+    @Operation(summary = "巡检分页查询", description = "按巡检时间倒序，支持水库/巡检人/状态/时间范围过滤；状态：正常/异常/无法检查。INSPECTOR 强制只返回本人记录")
     @GetMapping
     public ApiResponse<PageResult<InspectionResponse>> list(
             @RequestParam(required = false) Long reservoirId,
@@ -61,32 +61,35 @@ public class InspectionController {
         return ApiResponse.success(ApiAssemblers.toPage(page, ApiAssemblers::toInspectionResponse));
     }
 
-    @Operation(summary = "巡检详情", description = "INSPECTOR 访问他人记录按不存在返回 404")
+    @Operation(summary = "巡检详情", description = "返回记录及检查项明细；INSPECTOR 访问他人记录按不存在返回 404")
     @GetMapping("/{id}")
     public ApiResponse<InspectionResponse> detail(
             @PathVariable Long id,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
-        return ApiResponse.success(
-                ApiAssemblers.toInspectionResponse(service.detail(id, user)));
+        InspectionEntity record = service.detail(id, user);
+        return ApiResponse.success(ApiAssemblers.toInspectionResponse(
+                record, service.items(record.getId(), user)));
     }
 
-    @Operation(summary = "登记巡检记录", description = "巡检人固定为当前登录用户，请求体中的巡检人字段会被忽略；巡检时间默认当前时间")
+    @Operation(summary = "登记巡检记录", description = "巡检人固定为当前登录用户，请求体中的巡检人字段会被忽略；巡检时间默认当前时间；提交检查项后主状态由检查项推导，与检查项矛盾返回 400")
     @PostMapping
     public ApiResponse<InspectionResponse> create(
             @Valid @RequestBody InspectionCreateRequest request,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
-        return ApiResponse.success(
-                ApiAssemblers.toInspectionResponse(service.create(request, user)));
+        InspectionEntity saved = service.create(request, user);
+        return ApiResponse.success(ApiAssemblers.toInspectionResponse(
+                saved, service.items(saved.getId(), user)));
     }
 
-    @Operation(summary = "修改巡检记录", description = "不改变原巡检人；INSPECTOR 只能修改自己的记录，ADMIN/MANAGER 可修改任意记录")
+    @Operation(summary = "修改巡检记录", description = "不改变原巡检人；items 整体替换检查项明细，为 null 表示不改；INSPECTOR 只能修改自己的记录，ADMIN/MANAGER 可修改任意记录")
     @PutMapping("/{id}")
     public ApiResponse<InspectionResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody InspectionUpdateRequest request,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
-        return ApiResponse.success(
-                ApiAssemblers.toInspectionResponse(service.update(id, request, user)));
+        InspectionEntity saved = service.update(id, request, user);
+        return ApiResponse.success(ApiAssemblers.toInspectionResponse(
+                saved, service.items(saved.getId(), user)));
     }
 
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})

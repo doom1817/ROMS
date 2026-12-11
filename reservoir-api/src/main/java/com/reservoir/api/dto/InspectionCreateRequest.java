@@ -26,5 +26,7 @@ public record InspectionCreateRequest(
         String status,
         @Size(max = 255, message = "附件地址不能超过255字")
         String attachmentUrl,
-        List<Long> attachmentIds) {
+        List<Long> attachmentIds,
+        /** 检查项明细；提交后主状态一律由检查项推导，status 仅用于校验不矛盾 */
+        List<InspectionItemRequest> items) {
 }
