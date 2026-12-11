@@ -10,7 +10,9 @@ import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
 import com.reservoir.types.common.PageResult;
 import com.reservoir.types.context.LoginUser;
+import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.exception.BusinessException;
+import com.reservoir.types.annotations.OperationLog;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +60,7 @@ public class MonitorDataAppService {
     }
 
     @Transactional
+    @OperationLog(module = "监测", action = "录入", targetType = "MONITOR_DATA", targetIdSpel = "#result.id")
     public MonitorDataEntity create(MonitorDataCreateRequest request) {
         ReservoirEntity reservoir = requireReservoir(request.reservoirId());
         requireAnyMonitorValue(request.waterLevel(), request.rainfall(), request.storageCapacity());
@@ -72,10 +75,14 @@ public class MonitorDataAppService {
         MonitorDataEntity saved = monitorRepository.save(data);
         warningAppService.recomputeForMonitorData(saved, reservoir);
         warningAppService.recomputeTrendHint(saved, reservoir);
+        OperationLogContext.append("水库「" + reservoir.getReservoirName() + "」"
+                + saved.getMonitorTime() + " 水位 " + saved.getWaterLevel()
+                + "，雨量 " + saved.getRainfall());
         return saved;
     }
 
     @Transactional
+    @OperationLog(module = "监测", action = "修改", targetType = "MONITOR_DATA", targetIdParam = "id")
     public MonitorDataEntity update(Long id, MonitorDataUpdateRequest request) {
         MonitorDataEntity existing = monitorRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
@@ -84,6 +91,12 @@ public class MonitorDataAppService {
         }
         ReservoirEntity reservoir = requireReservoir(request.reservoirId());
         requireAnyMonitorValue(request.waterLevel(), request.rainfall(), request.storageCapacity());
+
+        // 数据修正留痕：修订监测值是误录纠正的主要入口，必须记清改了哪个数
+        String beforeWaterLevel = String.valueOf(existing.getWaterLevel());
+        String beforeRainfall = String.valueOf(existing.getRainfall());
+        String beforeStorage = String.valueOf(existing.getStorageCapacity());
+        String beforeTime = String.valueOf(existing.getMonitorTime());
 
         existing.setReservoirId(request.reservoirId());
         existing.setMonitorTime(request.monitorTime() != null
@@ -98,15 +111,22 @@ public class MonitorDataAppService {
         MonitorDataEntity updated = monitorRepository.save(existing);
         warningAppService.recomputeForMonitorData(updated, reservoir);
         warningAppService.recomputeTrendHint(updated, reservoir);
+
+        recordChange("监测时间", beforeTime, String.valueOf(updated.getMonitorTime()));
+        recordChange("水位", beforeWaterLevel, String.valueOf(updated.getWaterLevel()));
+        recordChange("雨量", beforeRainfall, String.valueOf(updated.getRainfall()));
+        recordChange("库容", beforeStorage, String.valueOf(updated.getStorageCapacity()));
         return updated;
     }
 
     @Transactional
+    @OperationLog(module = "监测", action = "删除", targetType = "MONITOR_DATA", targetIdParam = "id")
     public void delete(Long id) {
-        monitorRepository.findById(id)
+        MonitorDataEntity data = monitorRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
         warningAppService.deleteUnprocessedByMonitorDataId(id);
         monitorRepository.deleteById(id);
+        OperationLogContext.append("已物理删除 " + data.getMonitorTime() + " 的监测记录");
     }
 
     /**
@@ -114,12 +134,23 @@ public class MonitorDataAppService {
      * 同事务删除其生成的未处理预警（已处理预警保留为历史），趋势窗口不再使用该数据。
      */
     @Transactional
+    @OperationLog(module = "监测", action = "作废", targetType = "MONITOR_DATA", targetIdParam = "id")
     public void voidData(Long id, VoidRequest request, LoginUser operator) {
         MonitorDataEntity data = monitorRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(404, "监测数据不存在"));
         data.voidIt(operator.id(), request.reason());
         monitorRepository.save(data);
         warningAppService.deleteUnprocessedByMonitorDataId(id);
+        OperationLogContext.append("作废 " + data.getMonitorTime() + " 的监测记录："
+                + request.reason());
+    }
+
+    /** 只记录真正变化的字段，避免日志里全是"未改动" */
+    private void recordChange(String field, String before, String after) {
+        if (java.util.Objects.equals(before, after)) {
+            return;
+        }
+        OperationLogContext.record(field, before, after);
     }
 
     private ReservoirEntity requireReservoir(Long reservoirId) {

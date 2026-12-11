@@ -199,6 +199,23 @@ CREATE TABLE IF NOT EXISTS sys_attachment (
     INDEX idx_attachment_target (target_type, target_id)
 ) ENGINE=InnoDB COMMENT='通用附件表';
 
+-- 操作日志表（P3）：@OperationLog 切面在主业务成功后写入，用于全过程追溯
+CREATE TABLE IF NOT EXISTS sys_operation_log (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    user_name VARCHAR(50) COMMENT '冗余存用户名，用户改名或停用后日志仍可读',
+    module VARCHAR(30) NOT NULL COMMENT '业务模块：隐患/预警/巡检/设备/维修/水库/监测/用户',
+    action VARCHAR(50) NOT NULL COMMENT '动作：上报/分派/提交/复核/关闭/作废/修改/删除等',
+    target_type VARCHAR(30) COMMENT '目标类型：HAZARD/WARNING/INSPECTION/EQUIPMENT/MAINTENANCE/RESERVOIR/MONITOR_DATA/SYS_USER',
+    target_id BIGINT,
+    detail VARCHAR(500) COMMENT '变更摘要，格式：字段 旧值→新值',
+    ip VARCHAR(50),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_log_target (target_type, target_id),
+    INDEX idx_log_user_time (user_id, create_time),
+    INDEX idx_log_time (create_time)
+) ENGINE=InnoDB COMMENT='操作日志表';
+
 INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
     (1, '系统管理员', 'ADMIN', '维护用户和系统基础数据'),
     (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),

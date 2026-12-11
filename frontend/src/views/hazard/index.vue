@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { assignHazard, createHazard, listHazards, recheckHazard, submitHazard } from '@/api/hazard'
+import { listLogs } from '@/api/log'
 import { usePagedList } from '@/composables/usePagedList'
 import { usePermission } from '@/composables/usePermission'
 import { useReservoirOptions } from '@/composables/useReservoirOptions'
@@ -147,6 +148,25 @@ const quickNotes = [
   '已核实为误报，无需处置',
 ]
 
+// P3 操作记录：来自 sys_operation_log，比时间线更全（含修改、作废、复核退回等），按时间倒序
+const logRecords = ref([])
+const logLoading = ref(false)
+
+async function loadLogs(hazardId) {
+  logRecords.value = []
+  if (!canManage.value) return
+  logLoading.value = true
+  try {
+    const data = await listLogs({ targetType: 'HAZARD', targetId: hazardId, current: 1, size: 50 })
+    logRecords.value = data?.records ?? []
+  } catch {
+    // 日志属辅助信息，拉取失败不阻断工单操作
+    logRecords.value = []
+  } finally {
+    logLoading.value = false
+  }
+}
+
 function applyQuickNote(note, form) {
   form.result = note
 }
@@ -157,6 +177,7 @@ function openProcess(row) {
   Object.assign(submitForm, { result: '' })
   Object.assign(recheckForm, { passed: true, result: '' })
   processVisible.value = true
+  loadLogs(row.id)
 }
 
 async function handleAction() {
@@ -406,6 +427,29 @@ async function handleAction() {
           >
             <strong>{{ item.label }}</strong>
             <div v-if="item.desc" class="wo-timeline-desc">{{ item.desc }}</div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
+
+      <!-- P3 操作记录：谁在什么时候做了什么，来自操作日志而非字段推导 -->
+      <div v-if="canManage" class="wo-timeline wo-logs">
+        <div class="wo-timeline-title">
+          操作记录
+          <span v-if="logLoading" class="wo-logs-hint">加载中…</span>
+          <span v-else-if="!logRecords.length" class="wo-logs-hint">暂无操作记录</span>
+        </div>
+        <el-timeline v-if="logRecords.length">
+          <el-timeline-item
+            v-for="log in logRecords"
+            :key="log.id"
+            :timestamp="formatTime(log.createTime)"
+            placement="top"
+          >
+            <div class="wo-log-head">
+              <strong>{{ log.action }}</strong>
+              <span class="wo-log-meta">{{ log.userName }} · {{ log.module }}</span>
+            </div>
+            <div v-if="log.detail" class="wo-timeline-desc">{{ log.detail }}</div>
           </el-timeline-item>
         </el-timeline>
       </div>

@@ -9,7 +9,9 @@ import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.types.common.PageResult;
 import com.reservoir.types.common.RoleCodes;
 import com.reservoir.types.context.LoginUser;
+import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.exception.BusinessException;
+import com.reservoir.types.annotations.OperationLog;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,6 +66,7 @@ public class InspectionAppService {
     }
 
     @Transactional
+    @OperationLog(module = "巡检", action = "上报", targetType = "INSPECTION", targetIdSpel = "#result.id")
     public InspectionEntity create(InspectionCreateRequest request, LoginUser inspector) {
         requireReservoir(request.reservoirId());
         validateStatus(request.status());
@@ -78,10 +81,12 @@ public class InspectionAppService {
         record.setAttachmentUrl(request.attachmentUrl());
         InspectionEntity saved = inspectionRepository.save(record);
         fileAppService.bind("INSPECTION", saved.getId(), request.attachmentIds());
+        OperationLogContext.record("状态", null, saved.getStatus());
         return saved;
     }
 
     @Transactional
+    @OperationLog(module = "巡检", action = "修改", targetType = "INSPECTION", targetIdParam = "id")
     public InspectionEntity update(Long id, InspectionUpdateRequest request, LoginUser operator) {
         InspectionEntity existing = requireVisibleInspection(id, operator);
         if (existing.isVoided()) {
@@ -90,6 +95,9 @@ public class InspectionAppService {
         requireReservoir(request.reservoirId());
         validateStatus(request.status());
 
+        String beforeStatus = existing.getStatus();
+        String beforeContent = existing.getInspectionContent();
+        String beforeResult = existing.getInspectionResult();
         existing.setReservoirId(request.reservoirId());
         // 保持原巡检人不变
         existing.setInspectionTime(request.inspectionTime() != null
@@ -101,22 +109,41 @@ public class InspectionAppService {
         inspectionRepository.save(existing);
         fileAppService.replaceBind("INSPECTION", id, request.attachmentIds());
         // 重新读取，保证返回值与库中一致（status 为空时库中保留原值）
-        return inspectionRepository.findById(id).orElse(existing);
+        InspectionEntity latest = inspectionRepository.findById(id).orElse(existing);
+        recordChanges("状态", beforeStatus, latest.getStatus());
+        recordChanges("巡检内容", beforeContent, latest.getInspectionContent());
+        recordChanges("巡检结果", beforeResult, latest.getInspectionResult());
+        return latest;
     }
 
     @Transactional
+    @OperationLog(module = "巡检", action = "删除", targetType = "INSPECTION", targetIdParam = "id")
     public void delete(Long id) {
         requireInspection(id);
         fileAppService.deleteByTarget("INSPECTION", id);
         inspectionRepository.deleteById(id);
+        OperationLogContext.append("已物理删除巡检记录 #" + id);
     }
 
     /** 逻辑作废（P1a）：误报巡检保留证据，列表与统计不再计入；二次作废返回 409 */
     @Transactional
+    @OperationLog(module = "巡检", action = "作废", targetType = "INSPECTION", targetIdParam = "id")
     public void voidInspection(Long id, VoidRequest request, LoginUser operator) {
         InspectionEntity record = requireInspection(id);
         record.voidIt(operator.id(), request.reason());
         inspectionRepository.save(record);
+        OperationLogContext.record("状态", null, "已作废");
+        OperationLogContext.record("作废原因", null, request.reason());
+    }
+
+    /** 只记录真正变化的字段，避免日志被大量"未改动"条目淹没 */
+    private void recordChanges(String field, String before, String after) {
+        String b = before == null ? null : before.trim();
+        String a = after == null ? null : after.trim();
+        if (java.util.Objects.equals(b, a)) {
+            return;
+        }
+        OperationLogContext.record(field, b, a);
     }
 
     private boolean isInspector(LoginUser user) {

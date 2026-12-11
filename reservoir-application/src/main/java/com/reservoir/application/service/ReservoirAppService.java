@@ -7,7 +7,9 @@ import com.reservoir.api.dto.ReservoirUpdateRequest;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
 import com.reservoir.types.common.PageResult;
+import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.exception.BusinessException;
+import com.reservoir.types.annotations.OperationLog;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -43,25 +45,42 @@ public class ReservoirAppService {
         return toResponse(requireReservoir(id));
     }
 
+    @OperationLog(module = "水库", action = "新增", targetType = "RESERVOIR", targetIdSpel = "#result.id()")
     public ReservoirResponse create(ReservoirCreateRequest request) {
         ReservoirEntity entity = new ReservoirEntity();
         applyFields(entity, request);
-        return toResponse(reservoirRepository.save(entity));
+        ReservoirResponse saved = toResponse(reservoirRepository.save(entity));
+        OperationLogContext.record("水库名称", null, saved.reservoirName());
+        return saved;
     }
 
+    @OperationLog(module = "水库", action = "修改", targetType = "RESERVOIR", targetIdParam = "id")
     public ReservoirResponse update(Long id, ReservoirUpdateRequest request) {
         ReservoirEntity entity = requireReservoir(id);
+        String beforeName = entity.getReservoirName();
+        java.math.BigDecimal beforeWarning = entity.getWarningWaterLevel();
         applyFields(entity, request);
-        return toResponse(reservoirRepository.save(entity));
+        ReservoirResponse saved = toResponse(reservoirRepository.save(entity));
+        if (!java.util.Objects.equals(beforeName, saved.reservoirName())) {
+            OperationLogContext.record("水库名称", beforeName, saved.reservoirName());
+        }
+        if (beforeWarning == null || saved.warningWaterLevel() == null
+                ? beforeWarning != saved.warningWaterLevel()
+                : beforeWarning.compareTo(saved.warningWaterLevel()) != 0) {
+            OperationLogContext.record("警戒水位", beforeWarning, saved.warningWaterLevel());
+        }
+        return saved;
     }
 
+    @OperationLog(module = "水库", action = "删除", targetType = "RESERVOIR", targetIdParam = "id")
     public void delete(Long id) {
-        requireReservoir(id);
+        ReservoirEntity entity = requireReservoir(id);
         if (reservoirRepository.hasAnyReference(id)) {
             throw new BusinessException(409,
                     "水库下存在关联数据（监测/设备/巡检/隐患/预警/AI报告），无法删除");
         }
         reservoirRepository.deleteById(id);
+        OperationLogContext.append("已物理删除水库「" + entity.getReservoirName() + "」");
     }
 
     private ReservoirEntity requireReservoir(Long id) {

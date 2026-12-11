@@ -6,8 +6,10 @@ import com.reservoir.domain.equipment.adapter.repository.IEquipmentRepository;
 import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.types.common.PageResult;
+import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
+import com.reservoir.types.annotations.OperationLog;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,7 @@ public class EquipmentAppService {
     }
 
     @Transactional
+    @OperationLog(module = "设备", action = "新增", targetType = "EQUIPMENT", targetIdSpel = "#result.id")
     public EquipmentEntity create(EquipmentCreateRequest request) {
         requireReservoir(request.reservoirId());
         EquipmentEntity entity = new EquipmentEntity();
@@ -69,15 +72,22 @@ public class EquipmentAppService {
         entity.setDescription(request.description());
         EquipmentEntity saved = equipmentRepository.save(entity);
         fileAppService.bind("EQUIPMENT", saved.getId(), request.attachmentIds());
+        OperationLogContext.record("设备名称", null, saved.getEquipmentName());
+        OperationLogContext.record("状态", null, saved.getStatus());
         return saved;
     }
 
     @Transactional
+    @OperationLog(module = "设备", action = "修改", targetType = "EQUIPMENT", targetIdParam = "id")
     public EquipmentEntity update(Long id, EquipmentUpdateRequest request) {
         EquipmentEntity existing = requireEquipment(id);
         requireReservoir(request.reservoirId());
         validateStatus(request.status());
 
+        String beforeName = existing.getEquipmentName();
+        String beforeType = existing.getEquipmentType();
+        String beforeLocation = existing.getLocation();
+        String beforeStatus = existing.getStatus();
         existing.setReservoirId(request.reservoirId());
         existing.setEquipmentName(request.equipmentName());
         existing.setEquipmentType(request.equipmentType());
@@ -88,17 +98,34 @@ public class EquipmentAppService {
         existing.setDescription(request.description());
         equipmentRepository.save(existing);
         fileAppService.replaceBind("EQUIPMENT", id, request.attachmentIds());
-        return equipmentRepository.findById(id).orElse(existing);
+        EquipmentEntity latest = equipmentRepository.findById(id).orElse(existing);
+        recordChange("设备名称", beforeName, latest.getEquipmentName());
+        recordChange("设备类型", beforeType, latest.getEquipmentType());
+        recordChange("安装位置", beforeLocation, latest.getLocation());
+        recordChange("状态", beforeStatus, latest.getStatus());
+        return latest;
     }
 
     @Transactional
+    @OperationLog(module = "设备", action = "删除", targetType = "EQUIPMENT", targetIdParam = "id")
     public void delete(Long id) {
-        requireEquipment(id);
+        EquipmentEntity equipment = requireEquipment(id);
         if (equipmentRepository.countMaintenances(id) > 0) {
             throw new BusinessException(409, "该设备存在维修记录，无法删除");
         }
         fileAppService.deleteByTarget("EQUIPMENT", id);
         equipmentRepository.deleteById(id);
+        OperationLogContext.append("已物理删除设备「" + equipment.getEquipmentName() + "」");
+    }
+
+    /** 只记录真正变化的字段 */
+    private void recordChange(String field, String before, String after) {
+        String b = before == null ? null : before.trim();
+        String a = after == null ? null : after.trim();
+        if (java.util.Objects.equals(b, a)) {
+            return;
+        }
+        OperationLogContext.record(field, b, a);
     }
 
     private void requireReservoir(Long reservoirId) {

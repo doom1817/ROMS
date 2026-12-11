@@ -367,6 +367,45 @@
   margin-bottom: var(--app-space-4);
 }
 
+/* 处置时间线 / 操作记录：两者同构，仅操作记录多一行"谁 + 模块" */
+.wo-timeline-title {
+  margin-bottom: var(--app-space-3);
+  font-size: var(--app-font-label);
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+.wo-timeline-desc {
+  margin-top: 2px;
+  font-size: var(--app-font-caption);
+  color: var(--el-text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
+.wo-logs {
+  margin-top: var(--app-space-4);
+  padding-top: var(--app-space-4);
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.wo-logs-hint {
+  margin-left: var(--app-space-2);
+  font-weight: 400;
+  color: var(--el-text-color-placeholder);
+}
+
+.wo-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--app-space-2);
+}
+
+.wo-log-meta {
+  font-size: var(--app-font-caption);
+  color: var(--el-text-color-secondary);
+}
+
 .wo-notes-label {
   font-size: var(--app-font-caption);
   color: var(--el-text-color-secondary);

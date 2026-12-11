@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { listWarnings, processWarning } from '@/api/warning'
+import { listLogs } from '@/api/log'
 import { usePagedList } from '@/composables/usePagedList'
 import { usePermission } from '@/composables/usePermission'
 import { useReservoirOptions } from '@/composables/useReservoirOptions'
@@ -104,6 +105,21 @@ function openProcess(row) {
   // 转隐患标题预填：类型 + 水库 + 日期，用户可改写（改进方案 §4.6）
   hazardTitle.value = `${row.warningType}转隐患：${nameOf(row.reservoirId)} ${formatTime(row.createTime)?.slice(0, 10) || ''}`.slice(0, 100)
   dialogVisible.value = true
+  loadLogs(row.id)
+}
+
+// P3 操作记录：已处置的预警保留历史轨迹，未处置时该项为空
+const logRecords = ref([])
+
+async function loadLogs(warningId) {
+  logRecords.value = []
+  if (!canManage.value) return
+  try {
+    const data = await listLogs({ targetType: 'WARNING', targetId: warningId, current: 1, size: 20 })
+    logRecords.value = data?.records ?? []
+  } catch {
+    logRecords.value = []
+  }
 }
 
 // 处置校验随处理方式切换：转隐患必填标题、result 可空；其余 result 必填
@@ -405,6 +421,24 @@ async function handleProcess() {
           />
         </el-form-item>
       </el-form>
+
+      <div v-if="canManage && logRecords.length" class="wo-timeline wo-logs">
+        <div class="wo-timeline-title">操作记录</div>
+        <el-timeline>
+          <el-timeline-item
+            v-for="log in logRecords"
+            :key="log.id"
+            :timestamp="formatTime(log.createTime)"
+            placement="top"
+          >
+            <div class="wo-log-head">
+              <strong>{{ log.action }}</strong>
+              <span class="wo-log-meta">{{ log.userName }}</span>
+            </div>
+            <div v-if="log.detail" class="wo-timeline-desc">{{ log.detail }}</div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
 
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>

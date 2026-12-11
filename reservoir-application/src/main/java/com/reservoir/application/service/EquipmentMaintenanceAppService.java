@@ -5,7 +5,9 @@ import com.reservoir.domain.equipment.adapter.repository.IEquipmentRepository;
 import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
 import com.reservoir.domain.equipment.model.entity.MaintenanceEntity;
 import com.reservoir.types.common.PageResult;
+import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.exception.BusinessException;
+import com.reservoir.types.annotations.OperationLog;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +42,7 @@ public class EquipmentMaintenanceAppService {
     }
 
     @Transactional
+    @OperationLog(module = "维修", action = "登记", targetType = "MAINTENANCE", targetIdSpel = "#result.id")
     public MaintenanceEntity create(Long equipmentId, EquipmentMaintenanceCreateRequest request) {
         EquipmentEntity equipment = requireEquipment(equipmentId);
         LocalDateTime maintenanceTime = request.maintenanceTime() != null
@@ -56,10 +59,13 @@ public class EquipmentMaintenanceAppService {
         fileAppService.bind("MAINTENANCE", saved.getId(), request.attachmentIds());
 
         syncLastMaintenanceDate(equipment, maintenanceTime.toLocalDate());
+        OperationLogContext.append("设备「" + equipment.getEquipmentName() + "」登记维修，时间 "
+                + maintenanceTime.toLocalDate());
         return saved;
     }
 
     @Transactional
+    @OperationLog(module = "维修", action = "删除", targetType = "MAINTENANCE", targetIdParam = "id")
     public void delete(Long equipmentId, Long id) {
         requireEquipment(equipmentId);
         MaintenanceEntity record = equipmentRepository.findMaintenanceById(id)
@@ -69,6 +75,7 @@ public class EquipmentMaintenanceAppService {
         }
         fileAppService.deleteByTarget("MAINTENANCE", id);
         equipmentRepository.deleteMaintenanceById(id);
+        OperationLogContext.append("已删除维修记录 #" + id + "（设备 #" + equipmentId + "）");
     }
 
     /** 最近维护日期始终取最新一次维修日期，仅在本次更晚时更新 */

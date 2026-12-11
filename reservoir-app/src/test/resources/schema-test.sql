@@ -193,6 +193,23 @@ CREATE TABLE IF NOT EXISTS sys_attachment (
     INDEX idx_attachment_target (target_type, target_id)
 ) ENGINE=InnoDB COMMENT='通用附件表';
 
+DROP TABLE IF EXISTS sys_operation_log;
+CREATE TABLE sys_operation_log (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    user_name VARCHAR(50) COMMENT '冗余存用户名',
+    module VARCHAR(30) NOT NULL,
+    action VARCHAR(50) NOT NULL,
+    target_type VARCHAR(30),
+    target_id BIGINT,
+    detail VARCHAR(500),
+    ip VARCHAR(50),
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_log_target (target_type, target_id),
+    INDEX idx_log_user_time (user_id, create_time),
+    INDEX idx_log_time (create_time)
+) ENGINE=InnoDB COMMENT='操作日志表';
+
 INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
     (1, '系统管理员', 'ADMIN', '维护用户和系统基础数据'),
     (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),
