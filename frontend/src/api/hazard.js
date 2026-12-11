@@ -16,3 +16,15 @@ export function createHazard(data) {
 export function processHazard(id, data) {
   return request.put(`/hazards/${id}/process`, data)
 }
+
+export function assignHazard(id, data) {
+  return request.post(`/hazards/${id}/assign`, data)
+}
+
+export function submitHazard(id, data) {
+  return request.post(`/hazards/${id}/submit`, data)
+}
+
+export function recheckHazard(id, data) {
+  return request.post(`/hazards/${id}/recheck`, data)
+}

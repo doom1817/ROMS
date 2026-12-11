@@ -106,9 +106,28 @@ CREATE TABLE IF NOT EXISTS hazard_record (
     handle_result VARCHAR(500),
     report_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     handle_time DATETIME,
+    assignee_id BIGINT,
+    assign_time DATETIME,
+    due_date DATE,
+    priority VARCHAR(20) NOT NULL DEFAULT '一般' COMMENT '内部处理优先级：一般/紧急',
+    submit_time DATETIME,
+    recheck_id BIGINT,
+    recheck_time DATETIME,
+    recheck_result VARCHAR(500),
+    recheck_passed TINYINT COMMENT '1通过 0退回',
+    close_type VARCHAR(20) COMMENT 'normal/direct',
+    version INT NOT NULL DEFAULT 0 COMMENT 'P1a 乐观锁预留',
+    voided TINYINT NOT NULL DEFAULT 0 COMMENT 'P1a 逻辑作废预留',
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
+    INDEX idx_hazard_status (process_status),
+    INDEX idx_hazard_assignee (assignee_id, process_status),
     CONSTRAINT fk_hazard_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_hazard_reporter FOREIGN KEY (reporter_id) REFERENCES sys_user(id),
-    CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id)
+    CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_assignee FOREIGN KEY (assignee_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_rechecker FOREIGN KEY (recheck_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='安全隐患记录表';
 
 -- 注意：warning_record 末尾三列（monitor_data_id / handler_id / process_result）由后期

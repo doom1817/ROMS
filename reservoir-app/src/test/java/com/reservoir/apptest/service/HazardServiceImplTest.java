@@ -1,11 +1,15 @@
 package com.reservoir.apptest.service;
 
-import com.reservoir.api.dto.HazardProcessRequest;
-import com.reservoir.application.service.HazardAppService;
+import com.reservoir.api.dto.HazardAssignRequest;
+import com.reservoir.api.dto.HazardRecheckRequest;
+import com.reservoir.api.dto.HazardSubmitRequest;
 import com.reservoir.application.service.FileAppService;
+import com.reservoir.application.service.HazardAppService;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
+import com.reservoir.domain.user.adapter.repository.IUserRepository;
+import com.reservoir.domain.user.model.entity.SysUserEntity;
 import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,10 +29,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/**
- * 隐患处置状态流转单元测试（应用服务 + 仓储 mock）：
- * 流转矩阵、409 幂等保护、必填校验与处理人记录。
- */
+/** 隐患四态闭环单元测试：表 4-1 流转矩阵、权限边界与字段写入。 */
 @ExtendWith(MockitoExtension.class)
 class HazardServiceImplTest {
 
@@ -37,80 +39,173 @@ class HazardServiceImplTest {
     IReservoirRepository reservoirRepository;
     @Mock
     FileAppService fileAppService;
+    @Mock
+    IUserRepository userRepository;
 
     private HazardAppService service;
     private final LoginUser manager = new LoginUser(7L, "mgr", "水库管理员", "MANAGER");
+    private final LoginUser inspector = new LoginUser(8L, "insp", "巡检员", "INSPECTOR");
 
     @BeforeEach
     void setUp() {
-        service = new HazardAppService(hazardRepository, reservoirRepository, fileAppService);
+        service = new HazardAppService(hazardRepository, reservoirRepository, fileAppService, userRepository);
     }
 
-    private HazardEntity hazard(String processStatus) {
-        HazardEntity record = new HazardEntity();
-        record.setId(1L);
-        record.setProcessStatus(processStatus);
-        return record;
+    private HazardEntity hazard(String status) {
+        HazardEntity entity = new HazardEntity();
+        entity.setId(1L);
+        entity.setReservoirId(1L);
+        entity.setReporterId(8L);
+        entity.setProcessStatus(status);
+        return entity;
     }
 
-    @Test
-    void shouldReturn409WhenProcessProcessedHazard() {
-        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard("已处理")));
-        assertThatThrownBy(() -> service.process(1L, new HazardProcessRequest("已处理", "再次处理"), manager))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("隐患已处理，请勿重复处理")
-                .extracting("code")
-                .isEqualTo(409);
-        verify(hazardRepository, never()).save(any());
+    private void given(String status) {
+        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard(status)));
     }
 
-    @Test
-    void shouldRejectRepeatOfProcessingStatusAndInvalidTarget() {
-        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard("处理中")));
-        assertThatThrownBy(() -> service.process(1L, new HazardProcessRequest("处理中", "继续处理"), manager))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("非法状态流转")
-                .extracting("code")
-                .isEqualTo(400);
-        assertThatThrownBy(() -> service.process(1L, new HazardProcessRequest("待处理", "回退"), manager))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("处理状态只允许：处理中、已处理");
-        verify(hazardRepository, never()).save(any());
+    private void givenAssignee() {
+        SysUserEntity user = new SysUserEntity();
+        user.setId(3L);
+        user.setStatus(1);
+        when(userRepository.findById(3L)).thenReturn(Optional.of(user));
     }
 
     @Test
-    void shouldRequireResultWhenCompleting() {
-        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard("待处理")));
-        assertThatThrownBy(() -> service.process(1L, new HazardProcessRequest("已处理", " "), manager))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("处理结果不能为空")
-                .extracting("code")
-                .isEqualTo(400);
-        verify(hazardRepository, never()).save(any());
+    void shouldAssignFromPending() {
+        given("待处理");
+        givenAssignee();
+        service.assign(1L, new HazardAssignRequest(3L, LocalDate.now().plusDays(2), "紧急"), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("处理中");
+        assertThat(saved.getAssigneeId()).isEqualTo(3L);
+        assertThat(saved.getDueDate()).isEqualTo(LocalDate.now().plusDays(2));
+        assertThat(saved.getPriority()).isEqualTo("紧急");
+        assertThat(saved.getAssignTime()).isNotNull();
     }
 
     @Test
-    void shouldCompleteFromPendingDirectlyAndRecordHandlerAndTime() {
-        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard("待处理")));
-        service.process(1L, new HazardProcessRequest("已处理", "已完成加固"), manager);
-        ArgumentCaptor<HazardEntity> captor = ArgumentCaptor.forClass(HazardEntity.class);
-        verify(hazardRepository).save(captor.capture());
-        HazardEntity saved = captor.getValue();
-        assertThat(saved.getProcessStatus()).isEqualTo("已处理");
+    void shouldReassignWhileProcessing() {
+        given("处理中");
+        givenAssignee();
+        service.assign(1L, new HazardAssignRequest(3L, LocalDate.now().plusDays(5), null), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("处理中");
+        assertThat(saved.getAssigneeId()).isEqualTo(3L);
+        assertThat(saved.getDueDate()).isEqualTo(LocalDate.now().plusDays(5));
+    }
+
+    @Test
+    void shouldSubmitToPendingReview() {
+        given("处理中");
+        service.submit(1L, new HazardSubmitRequest("已加固"), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("待复核");
         assertThat(saved.getHandlerId()).isEqualTo(7L);
-        assertThat(saved.getHandleResult()).isEqualTo("已完成加固");
+        assertThat(saved.getHandleResult()).isEqualTo("已加固");
+        assertThat(saved.getSubmitTime()).isNotNull();
+    }
+
+    @Test
+    void shouldPassReviewToProcessed() {
+        given("待复核");
+        service.recheck(1L, new HazardRecheckRequest(true, "复核通过"), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("已处理");
+        assertThat(saved.getRecheckPassed()).isTrue();
+        assertThat(saved.getRecheckId()).isEqualTo(7L);
         assertThat(saved.getHandleTime()).isNotNull();
     }
 
     @Test
-    void shouldMoveToProcessingWithoutResultButKeepNoHandleTime() {
-        when(hazardRepository.findById(1L)).thenReturn(Optional.of(hazard("待处理")));
-        service.process(1L, new HazardProcessRequest("处理中", null), manager);
+    void shouldRejectReviewBackToProcessing() {
+        given("待复核");
+        service.recheck(1L, new HazardRecheckRequest(false, "照片不清晰，重新处理"), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("处理中");
+        assertThat(saved.getRecheckPassed()).isFalse();
+        assertThat(saved.getSubmitTime()).isNull();
+        assertThat(saved.getRecheckResult()).contains("重新处理");
+    }
+
+    @Test
+    void shouldDirectCloseFromPendingWithCloseType() {
+        given("待处理");
+        service.process(1L, new com.reservoir.api.dto.HazardProcessRequest("已处理", "误报"), manager);
+
+        HazardEntity saved = capture();
+        assertThat(saved.getProcessStatus()).isEqualTo("已处理");
+        assertThat(saved.getCloseType()).isEqualTo("direct");
+        assertThat(saved.getHandleTime()).isNotNull();
+    }
+
+    @Test
+    void shouldReturn409ForAnyActionOnProcessed() {
+        given("已处理");
+        assertThatThrownBy(() -> service.submit(1L, new HazardSubmitRequest("再次处理"), manager))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(409);
+        assertThatThrownBy(() -> service.recheck(1L, new HazardRecheckRequest(true, "再复核"), manager))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(409);
+        verify(hazardRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectIllegalTransitionFromPending() {
+        given("待处理");
+        assertThatThrownBy(() -> service.submit(1L, new HazardSubmitRequest("直接提交"), manager))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("当前状态不能提交处理")
+                .extracting("code").isEqualTo(409);
+        verify(hazardRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldValidateAssigneeAndDueDate() {
+        given("待处理");
+        assertThatThrownBy(() -> service.assign(1L,
+                new HazardAssignRequest(3L, LocalDate.now().minusDays(1), null), manager))
+                .isInstanceOf(BusinessException.class).hasMessage("办理期限不能早于今天");
+
+        SysUserEntity disabled = new SysUserEntity();
+        disabled.setId(3L);
+        disabled.setStatus(0);
+        when(userRepository.findById(3L)).thenReturn(Optional.of(disabled));
+        assertThatThrownBy(() -> service.assign(1L,
+                new HazardAssignRequest(3L, LocalDate.now().plusDays(1), null), manager))
+                .isInstanceOf(BusinessException.class).hasMessage("责任人必须是启用用户");
+    }
+
+    @Test
+    void shouldEnforceRoleBoundaries() {
+        // 权限检查发生在查询记录之前，因此无需 stub findById
+        assertThatThrownBy(() -> service.assign(1L,
+                new HazardAssignRequest(3L, LocalDate.now().plusDays(1), null), inspector))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(403);
+        assertThatThrownBy(() -> service.recheck(1L, new HazardRecheckRequest(true, "通过"), inspector))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(403);
+    }
+
+    @Test
+    void shouldAllowOnlyAssigneeOrManagerToSubmit() {
+        HazardEntity assigned = hazard("处理中");
+        assigned.setAssigneeId(3L);
+        when(hazardRepository.findById(1L)).thenReturn(Optional.of(assigned));
+
+        assertThatThrownBy(() -> service.submit(1L, new HazardSubmitRequest("别人提交"), inspector))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(403);
+
+        service.submit(1L, new HazardSubmitRequest("本人提交"), new LoginUser(3L, "owner", "责任人", "INSPECTOR"));
+        assertThat(capture().getProcessStatus()).isEqualTo("待复核");
+    }
+
+    private HazardEntity capture() {
         ArgumentCaptor<HazardEntity> captor = ArgumentCaptor.forClass(HazardEntity.class);
         verify(hazardRepository).save(captor.capture());
-        HazardEntity saved = captor.getValue();
-        assertThat(saved.getProcessStatus()).isEqualTo("处理中");
-        assertThat(saved.getHandlerId()).isEqualTo(7L);
-        assertThat(saved.getHandleTime()).isNull();
+        return captor.getValue();
     }
 }

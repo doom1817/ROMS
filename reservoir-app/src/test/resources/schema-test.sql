@@ -87,7 +87,9 @@ CREATE TABLE IF NOT EXISTS inspection_record (
     CONSTRAINT fk_inspection_user FOREIGN KEY (inspector_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='日常巡检记录表';
 
-CREATE TABLE IF NOT EXISTS hazard_record (
+-- P1 表结构变更后需重建（无其他表外键引用 hazard_record）
+DROP TABLE IF EXISTS hazard_record;
+CREATE TABLE hazard_record (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     reservoir_id BIGINT NOT NULL,
     reporter_id BIGINT NOT NULL,
@@ -99,9 +101,28 @@ CREATE TABLE IF NOT EXISTS hazard_record (
     handle_result VARCHAR(500),
     report_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     handle_time DATETIME,
+    assignee_id BIGINT,
+    assign_time DATETIME,
+    due_date DATE,
+    priority VARCHAR(20) NOT NULL DEFAULT '一般',
+    submit_time DATETIME,
+    recheck_id BIGINT,
+    recheck_time DATETIME,
+    recheck_result VARCHAR(500),
+    recheck_passed TINYINT,
+    close_type VARCHAR(20),
+    version INT NOT NULL DEFAULT 0,
+    voided TINYINT NOT NULL DEFAULT 0,
+    void_reason VARCHAR(500),
+    voided_by BIGINT,
+    void_time DATETIME,
+    INDEX idx_hazard_status (process_status),
+    INDEX idx_hazard_assignee (assignee_id, process_status),
     CONSTRAINT fk_hazard_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_hazard_reporter FOREIGN KEY (reporter_id) REFERENCES sys_user(id),
-    CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id)
+    CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_assignee FOREIGN KEY (assignee_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_rechecker FOREIGN KEY (recheck_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='安全隐患记录表';
 
 CREATE TABLE IF NOT EXISTS warning_record (

@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -278,42 +279,72 @@ class EquipmentInspectionHazardIntegrationTest {
     void shouldProcessHazardThroughTransitions() throws Exception {
         Actor manager = createUser("s4hzmgr", 2L);
         Actor inspector = createUser("s4hzinsp", 3L);
+        Actor otherInspector = createUser("s4hzother", 3L);
         Long reservoirId = createReservoir("隐患流转水库");
         Long hazardId = createHazard(inspector, reservoirId, "坝面裂缝", "较大");
+        String due = LocalDate.now().plusDays(2).toString();
 
-        mockMvc.perform(put("/hazards/" + hazardId + "/process").header("Authorization", "Bearer " + manager.token())
+        // 待处理 → 分派 → 处理中
+        mockMvc.perform(post("/hazards/" + hazardId + "/assign")
+                        .header("Authorization", "Bearer " + manager.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"processStatus\":\"处理中\"}"))
+                        .content("{\"assigneeId\":" + inspector.id() + ",\"dueDate\":\"" + due + "\",\"priority\":\"紧急\"}"))
                 .andExpect(status().isOk());
-        HazardPO processing = hazardMapper.selectById(hazardId);
-        assertEquals("处理中", processing.getProcessStatus());
-        assertEquals(manager.id(), processing.getHandlerId());
-        assertNull(processing.getHandleTime());
+        HazardPO assigned = hazardMapper.selectById(hazardId);
+        assertEquals("处理中", assigned.getProcessStatus());
+        assertEquals(inspector.id(), assigned.getAssigneeId());
+        assertEquals("紧急", assigned.getPriority());
+        assertNotNull(assigned.getAssignTime());
 
-        mockMvc.perform(put("/hazards/" + hazardId + "/process").header("Authorization", "Bearer " + manager.token())
+        // 非责任人不能提交
+        mockMvc.perform(post("/hazards/" + hazardId + "/submit")
+                        .header("Authorization", "Bearer " + otherInspector.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"processStatus\":\"处理中\",\"result\":\"仍在施工\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("非法状态流转：处理中不能转为处理中"));
-        mockMvc.perform(put("/hazards/" + hazardId + "/process").header("Authorization", "Bearer " + manager.token())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"processStatus\":\"已处理\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("处理结果不能为空"));
+                        .content("{\"result\":\"别人提交\"}"))
+                .andExpect(status().isForbidden());
 
-        mockMvc.perform(put("/hazards/" + hazardId + "/process").header("Authorization", "Bearer " + manager.token())
+        // 责任人提交 → 待复核
+        mockMvc.perform(post("/hazards/" + hazardId + "/submit")
+                        .header("Authorization", "Bearer " + inspector.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"processStatus\":\"已处理\",\"result\":\"裂缝封闭处理完成\"}"))
+                        .content("{\"result\":\"裂缝已封闭\"}"))
+                .andExpect(status().isOk());
+        HazardPO submitted = hazardMapper.selectById(hazardId);
+        assertEquals("待复核", submitted.getProcessStatus());
+        assertNotNull(submitted.getSubmitTime());
+
+        // 复核退回 → 处理中，提交时间清空
+        mockMvc.perform(post("/hazards/" + hazardId + "/recheck")
+                        .header("Authorization", "Bearer " + manager.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":false,\"result\":\"照片不清晰，重新处理\"}"))
+                .andExpect(status().isOk());
+        HazardPO returned = hazardMapper.selectById(hazardId);
+        assertEquals("处理中", returned.getProcessStatus());
+        assertNull(returned.getSubmitTime());
+        assertEquals(Boolean.FALSE, returned.getRecheckPassed());
+
+        // 再次提交 → 复核通过 → 已处理
+        mockMvc.perform(post("/hazards/" + hazardId + "/submit")
+                        .header("Authorization", "Bearer " + inspector.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"补拍照片并重新封闭\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/hazards/" + hazardId + "/recheck")
+                        .header("Authorization", "Bearer " + manager.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":true,\"result\":\"复核通过\"}"))
                 .andExpect(status().isOk());
         HazardPO processed = hazardMapper.selectById(hazardId);
         assertEquals("已处理", processed.getProcessStatus());
-        assertEquals(manager.id(), processed.getHandlerId());
-        assertEquals("裂缝封闭处理完成", processed.getHandleResult());
+        assertEquals(Boolean.TRUE, processed.getRecheckPassed());
         assertNotNull(processed.getHandleTime());
 
-        mockMvc.perform(put("/hazards/" + hazardId + "/process").header("Authorization", "Bearer " + manager.token())
+        // 终态不可再操作
+        mockMvc.perform(post("/hazards/" + hazardId + "/recheck")
+                        .header("Authorization", "Bearer " + manager.token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"result\":\"再次处理\"}"))
+                        .content("{\"passed\":true,\"result\":\"再复核\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(409));
     }

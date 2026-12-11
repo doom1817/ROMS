@@ -1,13 +1,11 @@
 package com.reservoir.domain.inspection.model.valobj;
 
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
-import com.reservoir.types.exception.BusinessException;
-
-import java.time.LocalDateTime;
-import java.util.Map;
 
 /**
- * 四态实现。用静态Map统一查表，避免调用方 if-else。
+ * 隐患四态状态机（docs/改进方案.md 表 4-1）。
+ * 本类只回答"当前状态能否流转到目标状态"，字段写入由 HazardEntity 的动作方法负责，
+ * 避免分派、提交、复核三种语义混在同一个 onEnter 里。
  */
 public final class HazardStates {
 
@@ -16,7 +14,7 @@ public final class HazardStates {
     public static final HazardState PENDING_REVIEW = new PendingReviewState();
     public static final HazardState PROCESSED = new ProcessedState();
 
-    private static final Map<String, HazardState> ALL = Map.of(
+    private static final java.util.Map<String, HazardState> ALL = java.util.Map.of(
             "待处理", PENDING,
             "处理中", PROCESSING,
             "待复核", PENDING_REVIEW,
@@ -26,11 +24,11 @@ public final class HazardStates {
     }
 
     public static HazardState of(String code) {
-        HazardState s = ALL.get(code);
-        if (s == null) {
-            throw new BusinessException(400, "未知隐患状态：" + code);
+        HazardState state = ALL.get(code);
+        if (state == null) {
+            throw new com.reservoir.types.exception.BusinessException(400, "未知隐患状态：" + code);
         }
-        return s;
+        return state;
     }
 
     static final class PendingState implements HazardState {
@@ -38,23 +36,16 @@ public final class HazardStates {
         public boolean canTransitTo(String target) {
             return "处理中".equals(target) || "已处理".equals(target);
         }
-        public void onEnter(HazardEntity h, Long op, String result) {
-            throw new BusinessException(400, "待处理状态不能直接进入");
-        }
+        public void onEnter(HazardEntity h, Long op, String result) { h.setProcessStatus("待处理"); }
     }
 
     static final class ProcessingState implements HazardState {
         public String code() { return "处理中"; }
         public boolean canTransitTo(String target) {
-            // 四态正常路径为 处理中→待复核；为兼容任务书三态流程与既有用例，保留 处理中→已处理 直通
-            return "待复核".equals(target) || "已处理".equals(target);
+            // 处理中→处理中 表示重新分派（换责任人/改期限），状态不变
+            return "待复核".equals(target) || "处理中".equals(target);
         }
-        public void onEnter(HazardEntity h, Long op, String result) {
-            h.setAssigneeId(op);
-            h.setHandlerId(op);
-            h.setAssignTime(LocalDateTime.now());
-            h.setProcessStatus("处理中");
-        }
+        public void onEnter(HazardEntity h, Long op, String result) { h.setProcessStatus("处理中"); }
     }
 
     static final class PendingReviewState implements HazardState {
@@ -62,31 +53,13 @@ public final class HazardStates {
         public boolean canTransitTo(String target) {
             return "已处理".equals(target) || "处理中".equals(target);
         }
-        public void onEnter(HazardEntity h, Long op, String result) {
-            validateResult(result);
-            h.setHandlerId(op);
-            h.setHandleResult(result);
-            h.setSubmitTime(LocalDateTime.now());
-            h.setProcessStatus("待复核");
-        }
+        public void onEnter(HazardEntity h, Long op, String result) { h.setProcessStatus("待复核"); }
     }
 
+    /** 终态：任何动作都不允许 */
     static final class ProcessedState implements HazardState {
         public String code() { return "已处理"; }
-        public void onEnter(HazardEntity h, Long op, String result) {
-            validateResult(result);
-            h.setHandlerId(op);
-            h.setRecheckId(op);
-            h.setRecheckTime(LocalDateTime.now());
-            h.setHandleTime(LocalDateTime.now());
-            h.setHandleResult(result);
-            h.setProcessStatus("已处理");
-        }
-    }
-
-    private static void validateResult(String result) {
-        if (result == null || result.isBlank()) {
-            throw new BusinessException(400, "处理结果不能为空");
-        }
+        public boolean canTransitTo(String target) { return false; }
+        public void onEnter(HazardEntity h, Long op, String result) { h.setProcessStatus("已处理"); }
     }
 }

@@ -29,11 +29,12 @@ export const HAZARD_LEVEL_TAG = {
 }
 
 // ---- 隐患处理状态（流转：待处理 → 处理中 → 已处理，允许待处理直通已处理）----
-export const HAZARD_PROCESS_STATUS_OPTIONS = ['待处理', '处理中', '已处理']
+export const HAZARD_PROCESS_STATUS_OPTIONS = ['待处理', '处理中', '待复核', '已处理']
 
 export const HAZARD_PROCESS_STATUS_TAG = {
   待处理: 'danger',
   处理中: 'warning',
+  待复核: 'primary',
   已处理: 'success',
 }
 

@@ -71,6 +71,48 @@ public class HazardEntity {
         targetState.onEnter(this, operatorId, result);
     }
 
+    /** 分派或重新分派：待处理→处理中、处理中→处理中（换人/改期限） */
+    public void assign(Long newAssigneeId, LocalDate newDueDate, String newPriority) {
+        if (!HazardStates.of(processStatus).canTransitTo("处理中")) {
+            throw new BusinessException(409, "当前状态不能分派：" + processStatus);
+        }
+        if (newAssigneeId == null || newDueDate == null) {
+            throw new BusinessException(400, "责任人与办理期限不能为空");
+        }
+        this.assigneeId = newAssigneeId;
+        this.assignTime = LocalDateTime.now();
+        this.dueDate = newDueDate;
+        if (newPriority != null && !newPriority.isBlank()) {
+            this.priority = newPriority;
+        }
+        this.processStatus = "处理中";
+    }
+
+    /** 责任人提交处理：处理中→待复核 */
+    public void submit(String result, Long operatorId) {
+        if (!HazardStates.of(processStatus).canTransitTo("待复核")) {
+            throw new BusinessException(409, "当前状态不能提交处理：" + processStatus);
+        }
+        requireResult(result);
+        this.handlerId = operatorId;
+        this.handleResult = result;
+        this.submitTime = LocalDateTime.now();
+        this.processStatus = "待复核";
+    }
+
+    /** 待处理直通关闭（误报等）：待处理→已处理 */
+    public void directClose(String result, Long operatorId) {
+        if (!HazardStates.of(processStatus).canTransitTo("已处理")) {
+            throw new BusinessException(409, "当前状态不能直接关闭：" + processStatus);
+        }
+        requireResult(result);
+        this.handlerId = operatorId;
+        this.handleResult = result;
+        this.handleTime = LocalDateTime.now();
+        this.closeType = "direct";
+        this.processStatus = "已处理";
+    }
+
     /** 复核退回：待复核 → 处理中，清空提交时间 */
     public void rejectReview(Long reviewerId, String opinion) {
         if (!"待复核".equals(processStatus)) {
@@ -98,6 +140,12 @@ public class HazardEntity {
         this.recheckPassed = true;
         this.handleTime = LocalDateTime.now();
         this.processStatus = "已处理";
+    }
+
+    private static void requireResult(String result) {
+        if (result == null || result.isBlank()) {
+            throw new BusinessException(400, "处理结果不能为空");
+        }
     }
 
     public void voidIt(Long userId, String reason) {

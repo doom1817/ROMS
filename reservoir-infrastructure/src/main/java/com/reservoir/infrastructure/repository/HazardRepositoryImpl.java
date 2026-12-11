@@ -34,17 +34,20 @@ public class HazardRepositoryImpl implements IHazardRepository {
 
     @Override
     public List<HazardEntity> findPage(Long reservoirId, String level, String status,
-                                       Long viewerId, boolean inspectorScope, int offset, int size) {
+                                       Long viewerId, boolean inspectorScope, Long assigneeId,
+                                       boolean overdueOnly, int offset, int size) {
         Page<HazardPO> page = new Page<>(offset / Math.max(size, 1) + 1L, size);
         page.setSearchCount(false);
-        return mapper.selectPage(page, filterWrapper(reservoirId, level, status, viewerId, inspectorScope))
+        return mapper.selectPage(page, filterWrapper(reservoirId, level, status, viewerId,
+                inspectorScope, assigneeId, overdueOnly))
                 .getRecords().stream().map(this::toEntity).toList();
     }
 
     @Override
     public long countPage(Long reservoirId, String level, String status,
-                          Long viewerId, boolean inspectorScope) {
-        return mapper.selectCount(filterWrapper(reservoirId, level, status, viewerId, inspectorScope));
+                          Long viewerId, boolean inspectorScope, Long assigneeId, boolean overdueOnly) {
+        return mapper.selectCount(filterWrapper(reservoirId, level, status, viewerId,
+                inspectorScope, assigneeId, overdueOnly));
     }
 
     @Override
@@ -57,6 +60,13 @@ public class HazardRepositoryImpl implements IHazardRepository {
         }
         entity.setId(po.getId());
         return entity;
+    }
+
+    @Override
+    public void clearSubmitTime(Long id) {
+        mapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<HazardPO>()
+                .eq(HazardPO::getId, id)
+                .set(HazardPO::getSubmitTime, null));
     }
 
     @Override
@@ -73,7 +83,8 @@ public class HazardRepositoryImpl implements IHazardRepository {
     }
 
     private LambdaQueryWrapper<HazardPO> filterWrapper(Long reservoirId, String level, String status,
-                                                       Long viewerId, boolean inspectorScope) {
+                                                       Long viewerId, boolean inspectorScope,
+                                                       Long assigneeId, boolean overdueOnly) {
         LambdaQueryWrapper<HazardPO> w = new LambdaQueryWrapper<>();
         if (reservoirId != null) {
             w.eq(HazardPO::getReservoirId, reservoirId);
@@ -86,6 +97,13 @@ public class HazardRepositoryImpl implements IHazardRepository {
         }
         if (inspectorScope && viewerId != null) {
             w.eq(HazardPO::getReporterId, viewerId);
+        }
+        if (assigneeId != null) {
+            w.eq(HazardPO::getAssigneeId, assigneeId);
+        }
+        if (overdueOnly) {
+            w.lt(HazardPO::getDueDate, java.time.LocalDate.now())
+                    .ne(HazardPO::getProcessStatus, "已处理");
         }
         w.orderByDesc(HazardPO::getReportTime);
         return w;
@@ -104,8 +122,21 @@ public class HazardRepositoryImpl implements IHazardRepository {
         e.setHandleResult(p.getHandleResult());
         e.setReportTime(p.getReportTime());
         e.setHandleTime(p.getHandleTime());
-        e.setVersion(0);
-        e.setVoided(false);
+        e.setAssigneeId(p.getAssigneeId());
+        e.setAssignTime(p.getAssignTime());
+        e.setDueDate(p.getDueDate());
+        e.setPriority(p.getPriority());
+        e.setSubmitTime(p.getSubmitTime());
+        e.setRecheckId(p.getRecheckId());
+        e.setRecheckTime(p.getRecheckTime());
+        e.setRecheckResult(p.getRecheckResult());
+        e.setRecheckPassed(p.getRecheckPassed());
+        e.setCloseType(p.getCloseType());
+        e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
+        e.setVoided(Boolean.TRUE.equals(p.getVoided()));
+        e.setVoidReason(p.getVoidReason());
+        e.setVoidedBy(p.getVoidedBy());
+        e.setVoidTime(p.getVoidTime());
         return e;
     }
 
@@ -122,6 +153,21 @@ public class HazardRepositoryImpl implements IHazardRepository {
         p.setHandleResult(e.getHandleResult());
         p.setReportTime(e.getReportTime());
         p.setHandleTime(e.getHandleTime());
+        p.setAssigneeId(e.getAssigneeId());
+        p.setAssignTime(e.getAssignTime());
+        p.setDueDate(e.getDueDate());
+        p.setPriority(e.getPriority());
+        p.setSubmitTime(e.getSubmitTime());
+        p.setRecheckId(e.getRecheckId());
+        p.setRecheckTime(e.getRecheckTime());
+        p.setRecheckResult(e.getRecheckResult());
+        p.setRecheckPassed(e.getRecheckPassed());
+        p.setCloseType(e.getCloseType());
+        p.setVersion(e.getVersion());
+        p.setVoided(e.isVoided());
+        p.setVoidReason(e.getVoidReason());
+        p.setVoidedBy(e.getVoidedBy());
+        p.setVoidTime(e.getVoidTime());
         return p;
     }
 }

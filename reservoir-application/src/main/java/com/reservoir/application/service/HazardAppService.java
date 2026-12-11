@@ -1,10 +1,15 @@
 package com.reservoir.application.service;
 
 import com.reservoir.api.dto.HazardCreateRequest;
+import com.reservoir.api.dto.HazardAssignRequest;
 import com.reservoir.api.dto.HazardProcessRequest;
+import com.reservoir.api.dto.HazardRecheckRequest;
+import com.reservoir.api.dto.HazardSubmitRequest;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
+import com.reservoir.domain.user.adapter.repository.IUserRepository;
+import com.reservoir.domain.user.model.entity.SysUserEntity;
 import com.reservoir.types.common.PageResult;
 import com.reservoir.types.common.RoleCodes;
 import com.reservoir.types.context.LoginUser;
@@ -13,6 +18,7 @@ import com.reservoir.types.exception.BusinessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -37,16 +43,20 @@ public class HazardAppService {
     private final IHazardRepository hazardRepository;
     private final IReservoirRepository reservoirRepository;
     private final FileAppService fileAppService;
+    private final IUserRepository userRepository;
 
     public HazardAppService(IHazardRepository hazardRepository,
                             IReservoirRepository reservoirRepository,
-                            FileAppService fileAppService) {
+                            FileAppService fileAppService,
+                            IUserRepository userRepository) {
         this.hazardRepository = hazardRepository;
         this.reservoirRepository = reservoirRepository;
         this.fileAppService = fileAppService;
+        this.userRepository = userRepository;
     }
 
     public PageResult<HazardEntity> page(Long reservoirId, String hazardLevel, String processStatus,
+                                         Long assigneeId, boolean overdueOnly,
                                          long current, long size, LoginUser viewer) {
         if (reservoirId != null && reservoirRepository.findById(reservoirId).isEmpty()) {
             throw new BusinessException(404, "水库不存在");
@@ -54,9 +64,11 @@ public class HazardAppService {
         boolean inspectorScope = RoleCodes.INSPECTOR.equals(viewer.roleCode());
         int offset = (int) Math.max(0, (current - 1) * size);
         List<HazardEntity> records = hazardRepository.findPage(
-                reservoirId, hazardLevel, processStatus, viewer.id(), inspectorScope, offset, (int) size);
+                reservoirId, hazardLevel, processStatus, viewer.id(), inspectorScope,
+                assigneeId, overdueOnly, offset, (int) size);
         long total = hazardRepository.countPage(
-                reservoirId, hazardLevel, processStatus, viewer.id(), inspectorScope);
+                reservoirId, hazardLevel, processStatus, viewer.id(), inspectorScope,
+                assigneeId, overdueOnly);
         return new PageResult<>(records, total, current, size);
     }
 
@@ -92,23 +104,84 @@ public class HazardAppService {
         return saved;
     }
 
+    /** 分派或重新分派：待处理→处理中、处理中→处理中 */
+    @Transactional
+    public void assign(Long id, HazardAssignRequest request, LoginUser operator) {
+        requireManager(operator);
+        HazardEntity hazard = requireHazard(id);
+        if (request.dueDate().isBefore(LocalDate.now())) {
+            throw new BusinessException(400, "办理期限不能早于今天");
+        }
+        SysUserEntity assignee = userRepository.findById(request.assigneeId())
+                .orElseThrow(() -> new BusinessException(400, "责任人不存在"));
+        if (assignee.getStatus() == null || assignee.getStatus() != 1) {
+            throw new BusinessException(400, "责任人必须是启用用户");
+        }
+        hazard.assign(request.assigneeId(), request.dueDate(), request.priority());
+        hazardRepository.save(hazard);
+    }
+
+    /** 责任人提交处理结果：处理中→待复核 */
+    @Transactional
+    public void submit(Long id, HazardSubmitRequest request, LoginUser operator) {
+        HazardEntity hazard = requireHazard(id);
+        if (!isManager(operator)
+                && (hazard.getAssigneeId() == null || !hazard.getAssigneeId().equals(operator.id()))) {
+            throw new BusinessException(403, "只有责任人本人或管理员可以提交处理");
+        }
+        hazard.submit(request.result(), operator.id());
+        hazardRepository.save(hazard);
+    }
+
+    /** 复核通过或退回：待复核→已处理/处理中 */
+    @Transactional
+    public void recheck(Long id, HazardRecheckRequest request, LoginUser operator) {
+        requireManager(operator);
+        HazardEntity hazard = requireHazard(id);
+        if (Boolean.TRUE.equals(request.passed())) {
+            hazard.passReview(operator.id(), request.result());
+        } else {
+            hazard.rejectReview(operator.id(), request.result());
+            hazardRepository.clearSubmitTime(id);
+        }
+        hazardRepository.save(hazard);
+    }
+
     /**
-     * 兼容旧三态接口的处置入口：目标状态只允许"处理中/已处理"，不填默认"已处理"。
-     * 四态流程（分派/提交/复核）在 P1 阶段以独立接口实现，届时本方法保留做兼容路由。
+     * 兼容旧三态接口：按当前状态自动路由到直通关闭 / 提交 / 复核通过。
+     * 请求体中的 processStatus 字段保留但不再决定流转，避免旧前端调用失败。
      */
     @Transactional
-    public void process(Long id, HazardProcessRequest request, LoginUser handler) {
-        HazardEntity hazard = hazardRepository.findById(id)
-                .orElseThrow(() -> new BusinessException(404, "隐患记录不存在"));
-        if (STATUS_PROCESSED.equals(hazard.getProcessStatus())) {
-            throw new BusinessException(409, "隐患已处理，请勿重复处理");
+    public void process(Long id, HazardProcessRequest request, LoginUser operator) {
+        HazardEntity hazard = requireHazard(id);
+        switch (hazard.getProcessStatus()) {
+            case "待处理" -> {
+                requireManager(operator);
+                hazard.directClose(request.result(), operator.id());
+            }
+            case "处理中" -> hazard.submit(request.result(), operator.id());
+            case "待复核" -> {
+                requireManager(operator);
+                hazard.passReview(operator.id(), request.result());
+            }
+            default -> throw new BusinessException(409, "隐患已处理，请勿重复处理");
         }
-        String target = isBlank(request.processStatus()) ? STATUS_PROCESSED : request.processStatus();
-        if (!STATUS_PROCESSING.equals(target) && !STATUS_PROCESSED.equals(target)) {
-            throw new BusinessException(400, "处理状态只允许：处理中、已处理");
-        }
-        hazard.transitTo(target, handler.id(), request.result());
         hazardRepository.save(hazard);
+    }
+
+    private HazardEntity requireHazard(Long id) {
+        return hazardRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "隐患记录不存在"));
+    }
+
+    private boolean isManager(LoginUser user) {
+        return RoleCodes.ADMIN.equals(user.roleCode()) || RoleCodes.MANAGER.equals(user.roleCode());
+    }
+
+    private void requireManager(LoginUser user) {
+        if (!isManager(user)) {
+            throw new BusinessException(403, "只有管理员可以执行该操作");
+        }
     }
 
     private boolean isBlank(String value) {

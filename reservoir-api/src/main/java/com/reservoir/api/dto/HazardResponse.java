@@ -1,11 +1,11 @@
 package com.reservoir.api.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * 隐患响应视图，上报人/处理人为用户 id，由前端结合用户信息展示。
- *
- * @author kdoom
+ * 隐患响应视图，含 P1 四态闭环新增字段。
+ * 上报人/责任人/处理人/复核人均为用户 id，由前端结合用户信息展示。
  */
 public record HazardResponse(
         Long id,
@@ -18,5 +18,15 @@ public record HazardResponse(
         Long handlerId,
         String handleResult,
         LocalDateTime reportTime,
-        LocalDateTime handleTime) {
+        LocalDateTime handleTime,
+        String priority,
+        Long assigneeId,
+        LocalDateTime assignTime,
+        LocalDate dueDate,
+        LocalDateTime submitTime,
+        Long recheckId,
+        LocalDateTime recheckTime,
+        String recheckResult,
+        Boolean recheckPassed,
+        String closeType) {
 }

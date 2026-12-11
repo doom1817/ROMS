@@ -60,7 +60,10 @@ public final class ApiAssemblers {
         return new HazardResponse(e.getId(), e.getReservoirId(), e.getReporterId(),
                 e.getHazardTitle(), e.getHazardContent(), e.getHazardLevel(),
                 e.getProcessStatus(), e.getHandlerId(), e.getHandleResult(),
-                e.getReportTime(), e.getHandleTime());
+                e.getReportTime(), e.getHandleTime(),
+                e.getPriority(), e.getAssigneeId(), e.getAssignTime(), e.getDueDate(),
+                e.getSubmitTime(), e.getRecheckId(), e.getRecheckTime(),
+                e.getRecheckResult(), e.getRecheckPassed(), e.getCloseType());
     }
 
     public static InspectionResponse toInspectionResponse(InspectionEntity e) {

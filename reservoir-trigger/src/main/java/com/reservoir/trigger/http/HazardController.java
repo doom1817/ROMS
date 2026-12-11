@@ -1,8 +1,11 @@
 package com.reservoir.trigger.http;
 
+import com.reservoir.api.dto.HazardAssignRequest;
 import com.reservoir.api.dto.HazardCreateRequest;
 import com.reservoir.api.dto.HazardProcessRequest;
+import com.reservoir.api.dto.HazardRecheckRequest;
 import com.reservoir.api.dto.HazardResponse;
+import com.reservoir.api.dto.HazardSubmitRequest;
 import com.reservoir.application.service.HazardAppService;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.trigger.assembler.ApiAssemblers;
@@ -46,11 +49,13 @@ public class HazardController {
             @RequestParam(required = false) Long reservoirId,
             @RequestParam(required = false) String hazardLevel,
             @RequestParam(required = false) String processStatus,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(defaultValue = "false") boolean overdueOnly,
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
         PageResult<HazardEntity> page = service.page(reservoirId, hazardLevel, processStatus,
-                Math.max(1, current), Math.min(Math.max(1, size), 100), user);
+                assigneeId, overdueOnly, Math.max(1, current), Math.min(Math.max(1, size), 100), user);
         return ApiResponse.success(ApiAssemblers.toPage(page, ApiAssemblers::toHazardResponse));
     }
 
@@ -72,7 +77,39 @@ public class HazardController {
     }
 
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
-    @Operation(summary = "处置隐患", description = "需要 ADMIN 或 MANAGER 角色；处理人取当前登录用户。目标状态默认已处理，可为处理中（待处理→处理中→已处理，允许待处理直通已处理，不可回退）；转为已处理时处理结果必填；已处理再处理返回 409")
+    @Operation(summary = "分派隐患", description = "需要 ADMIN 或 MANAGER 角色；责任人与办理期限必填，期限不得早于今天；待处理或处理中均可分派（后者为重新分派）")
+    @PostMapping("/{id}/assign")
+    public ApiResponse<Void> assign(
+            @PathVariable Long id,
+            @Valid @RequestBody HazardAssignRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.assign(id, request, user);
+        return ApiResponse.success(null);
+    }
+
+    @Operation(summary = "提交处理结果", description = "责任人本人或管理员可提交；处理中→待复核；处理结果必填")
+    @PostMapping("/{id}/submit")
+    public ApiResponse<Void> submit(
+            @PathVariable Long id,
+            @Valid @RequestBody HazardSubmitRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.submit(id, request, user);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "复核隐患", description = "需要 ADMIN 或 MANAGER 角色；passed=true 通过并关闭，false 退回处理中并清空提交时间")
+    @PostMapping("/{id}/recheck")
+    public ApiResponse<Void> recheck(
+            @PathVariable Long id,
+            @Valid @RequestBody HazardRecheckRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        service.recheck(id, request, user);
+        return ApiResponse.success(null);
+    }
+
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    @Operation(summary = "处置隐患（兼容旧接口）", description = "需要 ADMIN 或 MANAGER 角色；按当前状态自动路由：待处理视为直接关闭、处理中视为提交、待复核视为复核通过")
     @PutMapping("/{id}/process")
     public ApiResponse<Void> process(
             @PathVariable Long id,

@@ -3,11 +3,12 @@ package com.reservoir.infrastructure.dao.po;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.Data;
 
 /**
- * HazardPO，对应表 hazard_record，字段与旧工程 HazardRecord 完全一致。
+ * HazardPO，对应表 hazard_record，含 P1 四态闭环扩展字段与 P1a 预留列。
  *
  * <p>仅负责数据库列映射，不含任何业务规则；与领域实体之间的转换由
  * infrastructure 的仓储实现完成。改进方案新增列（version、voided、
@@ -39,4 +40,19 @@ public class HazardPO {
     private LocalDateTime reportTime;
 
     private LocalDateTime handleTime;
+    private Long assigneeId;
+    private LocalDateTime assignTime;
+    private LocalDate dueDate;
+    private String priority;
+    private LocalDateTime submitTime;
+    private Long recheckId;
+    private LocalDateTime recheckTime;
+    private String recheckResult;
+    private Boolean recheckPassed;
+    private String closeType;
+    private Integer version;
+    private Boolean voided;
+    private String voidReason;
+    private Long voidedBy;
+    private LocalDateTime voidTime;
 }

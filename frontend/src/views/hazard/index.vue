@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { createHazard, listHazards, processHazard } from '@/api/hazard'
+import { assignHazard, createHazard, listHazards, recheckHazard, submitHazard } from '@/api/hazard'
 import { usePagedList } from '@/composables/usePagedList'
 import { usePermission } from '@/composables/usePermission'
 import { useReservoirOptions } from '@/composables/useReservoirOptions'
@@ -38,7 +38,12 @@ const {
   reset,
   handlePageChange,
   handleSizeChange,
-} = usePagedList(listHazards, { reservoirId: null, hazardLevel: null, processStatus: null })
+} = usePagedList(listHazards, { reservoirId: null, hazardLevel: null, processStatus: null, assigneeId: null, overdueOnly: false })
+
+function isOverdue(row) {
+  if (!row.dueDate || row.processStatus === '已处理') return false
+  return String(row.dueDate) < new Date().toISOString().slice(0, 10)
+}
 
 onMounted(async () => {
   await loadOptions()
@@ -99,50 +104,38 @@ async function handleCreate() {
 // ---- 处置隐患（待处理→处理中→已处理，允许待处理直通已处理）----
 const processVisible = ref(false)
 const processSaving = ref(false)
-const processFormRef = ref()
 const current = ref(null)
-const processForm = reactive({
-  processStatus: '已处理',
-  result: '',
+const assignForm = reactive({ assigneeId: null, dueDate: null, priority: '一般' })
+const submitForm = reactive({ result: '' })
+const recheckForm = reactive({ passed: true, result: '' })
+
+const action = computed(() => {
+  const status = current.value?.processStatus
+  if (status === '待处理') return 'assign'
+  if (status === '处理中') return 'submit'
+  if (status === '待复核') return 'recheck'
+  return 'done'
 })
 
-// 当前状态决定可选目标状态：待处理可转处理中/已处理，处理中只能转已处理
-const processTargetOptions = computed(() => {
-  if (current.value?.processStatus === '待处理') {
-    return ['处理中', '已处理']
-  }
-  return ['已处理']
-})
-
-const processRules = computed(() => ({
-  processStatus: [{ required: true, message: '请选择目标状态', trigger: 'change' }],
-  result:
-    processForm.processStatus === '已处理'
-      ? [
-          { required: true, message: '转为已处理时必须填写处理结果', trigger: 'blur' },
-          { max: 500, message: '不超过 500 字', trigger: 'blur' },
-        ]
-      : [{ max: 500, message: '不超过 500 字', trigger: 'blur' }],
-}))
-
-// 工单状态徽标只由既有等级与处理状态拼装，不虚构事件编号或响应态
 const badgeText = computed(() => {
   const row = current.value
   if (!row) return ''
   return [row.hazardLevel, row.processStatus].filter(Boolean).join(' · ')
 })
 
-// 生命周期：待处理 → 处理中 → 已处理，显式表达不可回退
-const stageIndex = (status) => HAZARD_PROCESS_STATUS_OPTIONS.indexOf(status)
-function stageClass(stage) {
-  const currentIndex = stageIndex(current.value?.processStatus)
-  const index = stageIndex(stage)
-  if (index < currentIndex) return 'is-done'
-  if (index === currentIndex) return 'is-current'
-  return 'is-pending'
-}
+// 时间线直接由后端既有时间字段拼装，退回后的再次提交会多一段，不做虚构事件
+const timeline = computed(() => {
+  const h = current.value
+  if (!h) return []
+  const items = []
+  if (h.reportTime) items.push({ label: '上报', time: h.reportTime, desc: h.hazardTitle })
+  if (h.assignTime) items.push({ label: '分派', time: h.assignTime, desc: `责任人 #${h.assigneeId ?? '—'} · ${h.priority ?? '一般'}` })
+  if (h.submitTime) items.push({ label: '提交处理', time: h.submitTime, desc: h.handleResult })
+  if (h.recheckTime) items.push({ label: h.recheckPassed ? '复核通过' : '复核退回', time: h.recheckTime, desc: h.recheckResult })
+  if (h.handleTime) items.push({ label: '关闭', time: h.handleTime, desc: h.closeType === 'direct' ? '经核实无需处理，直通关闭' : '复核通过后关闭' })
+  return items
+})
 
-// 快速填充短语：只写入 processForm.result，绝不自动提交
 const quickNotes = [
   '已组织现场处置并清除隐患',
   '已更换受损部件并复测合格',
@@ -150,25 +143,30 @@ const quickNotes = [
   '已核实为误报，无需处置',
 ]
 
-function applyQuickNote(note) {
-  processForm.result = note
+function applyQuickNote(note, form) {
+  form.result = note
 }
 
 function openProcess(row) {
   current.value = row
-  Object.assign(processForm, { processStatus: '已处理', result: '' })
+  Object.assign(assignForm, { assigneeId: row.assigneeId || null, dueDate: row.dueDate || null, priority: row.priority || '一般' })
+  Object.assign(submitForm, { result: '' })
+  Object.assign(recheckForm, { passed: true, result: '' })
   processVisible.value = true
 }
 
-async function handleProcess() {
-  await processFormRef.value.validate()
+async function handleAction() {
   processSaving.value = true
   try {
-    await processHazard(current.value.id, {
-      processStatus: processForm.processStatus,
-      result: processForm.result || null,
-    })
-    ElMessage.success(processForm.processStatus === '已处理' ? '隐患已处理' : '已转处理中')
+    const id = current.value.id
+    if (action.value === 'assign') {
+      await assignHazard(id, { assigneeId: assignForm.assigneeId, dueDate: assignForm.dueDate, priority: assignForm.priority })
+    } else if (action.value === 'submit') {
+      await submitHazard(id, { result: submitForm.result })
+    } else if (action.value === 'recheck') {
+      await recheckHazard(id, { passed: recheckForm.passed, result: recheckForm.result })
+    }
+    ElMessage.success('操作成功')
     processVisible.value = false
     await load()
   } finally {
@@ -209,6 +207,12 @@ async function handleProcess() {
               <el-option v-for="item in processStatusOptions" :key="item" :label="item" :value="item" />
             </el-select>
           </el-form-item>
+          <el-form-item label="责任人 ID">
+            <el-input v-model="query.assigneeId" placeholder="如 3" clearable class="filter-select-sm" @keyup.enter="search" />
+          </el-form-item>
+          <el-form-item label="只看逾期">
+            <el-checkbox v-model="query.overdueOnly" @change="search" />
+          </el-form-item>
           <el-form-item>
             <el-button type="primary" :icon="Search" @click="search">查询</el-button>
             <el-button @click="reset">重置</el-button>
@@ -236,6 +240,18 @@ async function handleProcess() {
         <el-table-column label="处理状态" width="90">
           <template #default="{ row }">
             <el-tag :type="statusTagType[row.processStatus] || 'info'">{{ row.processStatus }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="责任人" width="90" class-name="cell-numeric">
+          <template #default="{ row }">{{ row.assigneeId ? '#' + row.assigneeId : '—' }}</template>
+        </el-table-column>
+        <el-table-column label="办理期限" width="110" class-name="cell-numeric">
+          <template #default="{ row }">{{ row.dueDate || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="逾期" width="76">
+          <template #default="{ row }">
+            <el-tag v-if="isOverdue(row)" type="danger" size="small">逾期</el-tag>
+            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column prop="hazardContent" label="隐患内容" min-width="180" show-overflow-tooltip />
@@ -342,7 +358,7 @@ async function handleProcess() {
     </el-dialog>
 
     <!-- 隐患处置工单：与预警同一套工程工单构成，流转不可回退 -->
-    <el-dialog v-model="processVisible" width="560px" destroy-on-close title="隐患处置工单">
+    <el-dialog v-model="processVisible" width="640px" destroy-on-close>
       <template #header>
         <div class="wo-head">
           <span class="wo-kicker">HAZARD WORK ORDER · 隐患处置工单</span>
@@ -365,63 +381,81 @@ async function handleProcess() {
           <dt>隐患内容</dt>
           <dd>{{ current.hazardContent }}</dd>
         </div>
-        <div class="wo-fact">
-          <dt>隐患等级</dt>
-          <dd>{{ current?.hazardLevel ?? '—' }}</dd>
-        </div>
-        <div class="wo-fact">
-          <dt>当前状态</dt>
-          <dd>{{ current?.processStatus ?? '—' }}</dd>
-        </div>
+        <div class="wo-fact"><dt>隐患等级</dt><dd>{{ current?.hazardLevel ?? '—' }}</dd></div>
+        <div class="wo-fact"><dt>当前状态</dt><dd>{{ current?.processStatus ?? '—' }}</dd></div>
+        <div class="wo-fact"><dt>责任人</dt><dd>{{ current?.assigneeId ? '#' + current.assigneeId : '—' }}</dd></div>
+        <div class="wo-fact"><dt>办理期限</dt><dd>{{ current?.dueDate || '—' }}</dd></div>
       </dl>
 
-      <ol class="wo-lifecycle" aria-label="隐患流转状态">
-        <li v-for="stage in processStatusOptions" :key="stage" class="wo-stage" :class="stageClass(stage)">
-          <span class="wo-stage-dot" aria-hidden="true" />
-          <span class="wo-stage-label">流转状态</span>
-          <span class="wo-stage-value">
-            {{ stage }}
-            <template v-if="stageClass(stage) === 'is-current'">（当前）</template>
-          </span>
-        </li>
-      </ol>
-      <p class="wo-hint">流转规则：待处理 → 处理中 → 已处理（允许待处理直通已处理），不可回退。</p>
-
-      <el-form ref="processFormRef" :model="processForm" :rules="processRules" label-width="90px">
-        <el-form-item label="目标状态" prop="processStatus">
-          <el-radio-group v-model="processForm.processStatus">
-            <el-radio-button v-for="item in processTargetOptions" :key="item" :value="item">{{ item }}</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-
-        <div class="wo-notes" role="group" aria-label="处置结果快速填充">
-          <span class="wo-notes-label">快速填充</span>
-          <button
-            v-for="note in quickNotes"
-            :key="note"
-            type="button"
-            class="wo-note"
-            @click="applyQuickNote(note)"
+      <div class="wo-timeline">
+        <div class="wo-timeline-title">处置时间线</div>
+        <el-timeline>
+          <el-timeline-item
+            v-for="(item, index) in timeline"
+            :key="index"
+            :timestamp="formatTime(item.time)"
+            placement="top"
           >
-            {{ note }}
-          </button>
+            <strong>{{ item.label }}</strong>
+            <div v-if="item.desc" class="wo-timeline-desc">{{ item.desc }}</div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
+
+      <div v-if="action !== 'done'" class="wo-action">
+        <div class="wo-action-title">
+          {{ action === 'assign' ? '分派责任人与期限' : action === 'submit' ? '提交处理结果' : '复核处理结论' }}
         </div>
 
-        <el-form-item label="处理结果" prop="result">
-          <el-input
-            v-model="processForm.result"
-            type="textarea"
-            :rows="4"
-            maxlength="500"
-            show-word-limit
-            :placeholder="processForm.processStatus === '已处理' ? '处置措施与结论（必填）' : '处置进展说明（选填）'"
-          />
-        </el-form-item>
-      </el-form>
+        <el-form v-if="action === 'assign'" label-width="100px">
+          <el-form-item label="责任人 ID">
+            <el-input-number v-model="assignForm.assigneeId" :min="1" placeholder="启用用户 ID" />
+          </el-form-item>
+          <el-form-item label="办理期限">
+            <el-date-picker v-model="assignForm.dueDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
+          </el-form-item>
+          <el-form-item label="内部优先级">
+            <el-select v-model="assignForm.priority" style="width: 180px">
+              <el-option label="一般" value="一般" />
+              <el-option label="紧急" value="紧急" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+
+        <el-form v-else-if="action === 'submit'" label-width="100px">
+          <div class="wo-notes">
+            <span class="wo-notes-label">快速填充</span>
+            <button v-for="note in quickNotes" :key="note" type="button" class="wo-note" @click="applyQuickNote(note, submitForm)">
+              {{ note }}
+            </button>
+          </div>
+          <el-form-item label="处理结果">
+            <el-input v-model="submitForm.result" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="处置措施与结论" />
+          </el-form-item>
+        </el-form>
+
+        <el-form v-else label-width="100px">
+          <el-form-item label="复核结论">
+            <el-radio-group v-model="recheckForm.passed">
+              <el-radio-button :value="true">通过并关闭</el-radio-button>
+              <el-radio-button :value="false">退回处理</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <div class="wo-notes">
+            <span class="wo-notes-label">快速填充</span>
+            <button v-for="note in quickNotes" :key="note" type="button" class="wo-note" @click="applyQuickNote(note, recheckForm)">
+              {{ note }}
+            </button>
+          </div>
+          <el-form-item label="复核意见">
+            <el-input v-model="recheckForm.result" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="通过说明或退回意见" />
+          </el-form-item>
+        </el-form>
+      </div>
 
       <template #footer>
-        <el-button @click="processVisible = false">取消</el-button>
-        <el-button type="primary" :loading="processSaving" @click="handleProcess">确认处置</el-button>
+        <el-button @click="processVisible = false">关闭</el-button>
+        <el-button v-if="action !== 'done'" type="primary" :loading="processSaving" @click="handleAction">确认</el-button>
       </template>
     </el-dialog>
   </div>
