@@ -14,6 +14,7 @@ import {
 } from '@/constants/dict'
 import { formatTime } from '@/utils/format'
 import TableState from '@/components/TableState.vue'
+import ImageUploader from '@/components/ImageUploader.vue'
 
 const { canManage } = usePermission()
 
@@ -49,6 +50,7 @@ const dialogVisible = ref(false)
 const saving = ref(false)
 const formRef = ref()
 const form = reactive({
+  attachmentIds: [],
   reservoirId: null,
   hazardTitle: '',
   hazardContent: '',
@@ -70,6 +72,7 @@ function openCreate() {
     hazardTitle: '',
     hazardContent: '',
     hazardLevel: '一般',
+    attachmentIds: [],
   })
   dialogVisible.value = true
 }
@@ -83,6 +86,7 @@ async function handleCreate() {
       hazardTitle: form.hazardTitle,
       hazardContent: form.hazardContent || null,
       hazardLevel: form.hazardLevel,
+      attachmentIds: form.attachmentIds.map((item) => item.fileId),
     })
     ElMessage.success('上报成功')
     dialogVisible.value = false
@@ -326,6 +330,9 @@ async function handleProcess() {
             <el-input v-model="form.hazardContent" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="位置、现象、影响范围与建议措施" />
           </el-form-item>
         </div>
+      <el-form-item label="现场照片">
+        <ImageUploader v-model="form.attachmentIds" />
+      </el-form-item>
       </el-form>
 
       <template #footer>

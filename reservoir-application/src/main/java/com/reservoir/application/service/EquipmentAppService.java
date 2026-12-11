@@ -29,11 +29,14 @@ public class EquipmentAppService {
 
     private final IEquipmentRepository equipmentRepository;
     private final IReservoirRepository reservoirRepository;
+    private final FileAppService fileAppService;
 
     public EquipmentAppService(IEquipmentRepository equipmentRepository,
-                               IReservoirRepository reservoirRepository) {
+                               IReservoirRepository reservoirRepository,
+                               FileAppService fileAppService) {
         this.equipmentRepository = equipmentRepository;
         this.reservoirRepository = reservoirRepository;
+        this.fileAppService = fileAppService;
     }
 
     public PageResult<EquipmentEntity> page(Long reservoirId, String equipmentType, String status,
@@ -64,7 +67,9 @@ public class EquipmentAppService {
         entity.setPurchaseDate(request.purchaseDate());
         entity.setLastMaintenanceDate(request.lastMaintenanceDate());
         entity.setDescription(request.description());
-        return equipmentRepository.save(entity);
+        EquipmentEntity saved = equipmentRepository.save(entity);
+        fileAppService.bind("EQUIPMENT", saved.getId(), request.attachmentIds());
+        return saved;
     }
 
     @Transactional
@@ -82,6 +87,7 @@ public class EquipmentAppService {
         existing.setLastMaintenanceDate(request.lastMaintenanceDate());
         existing.setDescription(request.description());
         equipmentRepository.save(existing);
+        fileAppService.replaceBind("EQUIPMENT", id, request.attachmentIds());
         return equipmentRepository.findById(id).orElse(existing);
     }
 
@@ -91,6 +97,7 @@ public class EquipmentAppService {
         if (equipmentRepository.countMaintenances(id) > 0) {
             throw new BusinessException(409, "该设备存在维修记录，无法删除");
         }
+        fileAppService.deleteByTarget("EQUIPMENT", id);
         equipmentRepository.deleteById(id);
     }
 

@@ -30,11 +30,14 @@ public class InspectionAppService {
 
     private final IInspectionRepository inspectionRepository;
     private final IReservoirRepository reservoirRepository;
+    private final FileAppService fileAppService;
 
     public InspectionAppService(IInspectionRepository inspectionRepository,
-                                IReservoirRepository reservoirRepository) {
+                                IReservoirRepository reservoirRepository,
+                                FileAppService fileAppService) {
         this.inspectionRepository = inspectionRepository;
         this.reservoirRepository = reservoirRepository;
+        this.fileAppService = fileAppService;
     }
 
     public PageResult<InspectionEntity> page(Long reservoirId, Long inspectorId, String status,
@@ -72,7 +75,9 @@ public class InspectionAppService {
         record.setInspectionResult(request.inspectionResult());
         record.setStatus(normalizedStatus(request.status()));
         record.setAttachmentUrl(request.attachmentUrl());
-        return inspectionRepository.save(record);
+        InspectionEntity saved = inspectionRepository.save(record);
+        fileAppService.bind("INSPECTION", saved.getId(), request.attachmentIds());
+        return saved;
     }
 
     @Transactional
@@ -90,6 +95,7 @@ public class InspectionAppService {
         existing.setStatus(request.status());
         existing.setAttachmentUrl(request.attachmentUrl());
         inspectionRepository.save(existing);
+        fileAppService.replaceBind("INSPECTION", id, request.attachmentIds());
         // 重新读取，保证返回值与库中一致（status 为空时库中保留原值）
         return inspectionRepository.findById(id).orElse(existing);
     }
@@ -97,6 +103,7 @@ public class InspectionAppService {
     @Transactional
     public void delete(Long id) {
         requireInspection(id);
+        fileAppService.deleteByTarget("INSPECTION", id);
         inspectionRepository.deleteById(id);
     }
 

@@ -1,6 +1,7 @@
 package com.reservoir.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
@@ -28,5 +29,6 @@ public record EquipmentUpdateRequest(
         @PastOrPresent(message = "最近维护日期不能晚于当天")
         LocalDate lastMaintenanceDate,
         @Size(max = 500, message = "描述不能超过500字")
-        String description) {
+        String description,
+        List<Long> attachmentIds) {
 }

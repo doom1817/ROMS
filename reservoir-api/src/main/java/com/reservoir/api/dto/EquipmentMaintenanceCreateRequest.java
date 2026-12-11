@@ -1,6 +1,7 @@
 package com.reservoir.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import java.util.List;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PastOrPresent;
@@ -27,5 +28,6 @@ public record EquipmentMaintenanceCreateRequest(
         @DecimalMin(value = "0", message = "维修费用不能为负数")
         BigDecimal maintenanceCost,
         @Size(max = 500, message = "备注不能超过500字")
-        String remark) {
+        String remark,
+        List<Long> attachmentIds) {
 }

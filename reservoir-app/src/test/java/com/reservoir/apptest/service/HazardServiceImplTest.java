@@ -2,6 +2,7 @@ package com.reservoir.apptest.service;
 
 import com.reservoir.api.dto.HazardProcessRequest;
 import com.reservoir.application.service.HazardAppService;
+import com.reservoir.application.service.FileAppService;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
@@ -34,13 +35,15 @@ class HazardServiceImplTest {
     IHazardRepository hazardRepository;
     @Mock
     IReservoirRepository reservoirRepository;
+    @Mock
+    FileAppService fileAppService;
 
     private HazardAppService service;
     private final LoginUser manager = new LoginUser(7L, "mgr", "水库管理员", "MANAGER");
 
     @BeforeEach
     void setUp() {
-        service = new HazardAppService(hazardRepository, reservoirRepository);
+        service = new HazardAppService(hazardRepository, reservoirRepository, fileAppService);
     }
 
     private HazardEntity hazard(String processStatus) {

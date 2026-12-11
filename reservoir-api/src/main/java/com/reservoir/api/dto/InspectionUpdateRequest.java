@@ -1,6 +1,7 @@
 package com.reservoir.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import java.util.List;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
@@ -24,5 +25,6 @@ public record InspectionUpdateRequest(
         String inspectionResult,
         String status,
         @Size(max = 255, message = "附件地址不能超过255字")
-        String attachmentUrl) {
+        String attachmentUrl,
+        List<Long> attachmentIds) {
 }

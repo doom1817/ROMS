@@ -2,9 +2,13 @@ package com.reservoir.app.config;
 
 import com.reservoir.trigger.interceptor.AuthInterceptor;
 import com.reservoir.trigger.interceptor.RoleInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.nio.file.Paths;
 
 /**
  * Web MVC 配置：注册认证与角色拦截器。
@@ -16,6 +20,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
     private final RoleInterceptor roleInterceptor;
+
+    @Value("${app.upload.dir:uploads}")
+    private String uploadDir;
 
     public WebMvcConfig(AuthInterceptor authInterceptor, RoleInterceptor roleInterceptor) {
         this.authInterceptor = authInterceptor;
@@ -30,5 +37,13 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/v3/api-docs/**", "/webjars/**", "/favicon.ico",
                         "/uploads/**");
         registry.addInterceptor(roleInterceptor).addPathPatterns("/**");
+    }
+
+    /** 附件图片通过 <img src> 直接访问，不能走认证拦截器，也不暴露目录列表 */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        String location = Paths.get(uploadDir).toAbsolutePath().normalize().toString();
+        registry.addResourceHandler("/uploads/**")
+                .addResourceLocations("file:" + location + "/");
     }
 }

@@ -22,9 +22,12 @@ import java.util.List;
 public class EquipmentMaintenanceAppService {
 
     private final IEquipmentRepository equipmentRepository;
+    private final FileAppService fileAppService;
 
-    public EquipmentMaintenanceAppService(IEquipmentRepository equipmentRepository) {
+    public EquipmentMaintenanceAppService(IEquipmentRepository equipmentRepository,
+                                          FileAppService fileAppService) {
         this.equipmentRepository = equipmentRepository;
+        this.fileAppService = fileAppService;
     }
 
     public PageResult<MaintenanceEntity> page(Long equipmentId, long current, long size) {
@@ -50,6 +53,7 @@ public class EquipmentMaintenanceAppService {
         record.setMaintenanceCost(request.maintenanceCost());
         record.setRemark(request.remark());
         MaintenanceEntity saved = equipmentRepository.saveMaintenance(record);
+        fileAppService.bind("MAINTENANCE", saved.getId(), request.attachmentIds());
 
         syncLastMaintenanceDate(equipment, maintenanceTime.toLocalDate());
         return saved;
@@ -63,6 +67,7 @@ public class EquipmentMaintenanceAppService {
         if (!equipmentId.equals(record.getEquipmentId())) {
             throw new BusinessException(404, "维修记录不存在");
         }
+        fileAppService.deleteByTarget("MAINTENANCE", id);
         equipmentRepository.deleteMaintenanceById(id);
     }
 

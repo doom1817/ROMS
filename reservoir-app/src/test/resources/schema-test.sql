@@ -137,6 +137,21 @@ CREATE TABLE IF NOT EXISTS ai_report (
     CONSTRAINT fk_ai_report_user FOREIGN KEY (generated_by) REFERENCES sys_user(id)
 ) ENGINE=InnoDB COMMENT='AI运行报告表';
 
+-- 通用附件表：巡检/隐患/设备/维修共用，两步式上传时 target_type=PENDING、target_id=0
+CREATE TABLE IF NOT EXISTS sys_attachment (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    target_type VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+    target_id BIGINT NOT NULL DEFAULT 0,
+    file_name VARCHAR(200) NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    file_size BIGINT,
+    mime_type VARCHAR(30),
+    caption VARCHAR(200) COMMENT '图片文字说明，可选',
+    uploader_id BIGINT NOT NULL,
+    upload_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_attachment_target (target_type, target_id)
+) ENGINE=InnoDB COMMENT='通用附件表';
+
 INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
     (1, '系统管理员', 'ADMIN', '维护用户和系统基础数据'),
     (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),

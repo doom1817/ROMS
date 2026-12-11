@@ -1,6 +1,7 @@
 package com.reservoir.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -18,5 +19,6 @@ public record HazardCreateRequest(
         String hazardTitle,
         @Size(max = 500, message = "隐患内容不能超过500字")
         String hazardContent,
-        String hazardLevel) {
+        String hazardLevel,
+        List<Long> attachmentIds) {
 }

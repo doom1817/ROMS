@@ -36,11 +36,14 @@ public class HazardAppService {
 
     private final IHazardRepository hazardRepository;
     private final IReservoirRepository reservoirRepository;
+    private final FileAppService fileAppService;
 
     public HazardAppService(IHazardRepository hazardRepository,
-                            IReservoirRepository reservoirRepository) {
+                            IReservoirRepository reservoirRepository,
+                            FileAppService fileAppService) {
         this.hazardRepository = hazardRepository;
         this.reservoirRepository = reservoirRepository;
+        this.fileAppService = fileAppService;
     }
 
     public PageResult<HazardEntity> page(Long reservoirId, String hazardLevel, String processStatus,
@@ -84,7 +87,9 @@ public class HazardAppService {
                 request.hazardContent(),
                 level,
                 null);
-        return hazardRepository.save(hazard);
+        HazardEntity saved = hazardRepository.save(hazard);
+        fileAppService.bind("HAZARD", saved.getId(), request.attachmentIds());
+        return saved;
     }
 
     /**

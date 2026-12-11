@@ -14,6 +14,8 @@ import { useReservoirOptions } from '@/composables/useReservoirOptions'
 import { INSPECTION_STATUS_OPTIONS, INSPECTION_STATUS_TAG } from '@/constants/dict'
 import { formatTime } from '@/utils/format'
 import TableState from '@/components/TableState.vue'
+import ImageUploader from '@/components/ImageUploader.vue'
+import { listAttachments } from '@/api/file'
 
 const { isInspector, canManage } = usePermission()
 
@@ -57,6 +59,7 @@ const isEdit = ref(false)
 const saving = ref(false)
 const formRef = ref()
 const form = reactive({
+  attachmentIds: [],
   id: null,
   reservoirId: null,
   inspectionTime: '',
@@ -83,11 +86,12 @@ function openCreate() {
     inspectionResult: '',
     status: '正常',
     attachmentUrl: '',
+    attachmentIds: [],
   })
   dialogVisible.value = true
 }
 
-function openEdit(row) {
+async function openEdit(row) {
   isEdit.value = true
   Object.assign(form, {
     id: row.id,
@@ -98,6 +102,8 @@ function openEdit(row) {
     status: row.status,
     attachmentUrl: row.attachmentUrl || '',
   })
+  const files = await listAttachments('INSPECTION', row.id)
+  form.attachmentIds = files.map((a) => ({ fileId: a.id, url: a.url, caption: a.caption || '', available: a.available }))
   dialogVisible.value = true
 }
 
@@ -112,6 +118,7 @@ async function handleSave() {
       inspectionResult: form.inspectionResult || null,
       status: form.status,
       attachmentUrl: form.attachmentUrl || null,
+      attachmentIds: form.attachmentIds.map((item) => item.fileId),
     }
     if (isEdit.value) {
       await updateInspection(form.id, data)
@@ -193,6 +200,9 @@ async function handleDelete(row) {
             <el-button type="primary" :icon="Search" @click="search">查询</el-button>
             <el-button @click="reset">重置</el-button>
           </el-form-item>
+        <el-form-item label="现场照片">
+          <ImageUploader v-model="form.attachmentIds" />
+        </el-form-item>
         </el-form>
         <div class="page-actions">
           <el-button :icon="Refresh" @click="load">刷新</el-button>

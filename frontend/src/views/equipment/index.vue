@@ -17,6 +17,8 @@ import { useReservoirOptions } from '@/composables/useReservoirOptions'
 import { EQUIPMENT_STATUS_OPTIONS, EQUIPMENT_STATUS_TAG } from '@/constants/dict'
 import { formatTime } from '@/utils/format'
 import TableState from '@/components/TableState.vue'
+import ImageUploader from '@/components/ImageUploader.vue'
+import { listAttachments } from '@/api/file'
 
 const { canManage } = usePermission()
 
@@ -53,6 +55,7 @@ const isEdit = ref(false)
 const saving = ref(false)
 const formRef = ref()
 const form = reactive({
+  attachmentIds: [],
   id: null,
   reservoirId: null,
   equipmentName: '',
@@ -87,11 +90,12 @@ function openCreate() {
     purchaseDate: null,
     lastMaintenanceDate: null,
     description: '',
+    attachmentIds: [],
   })
   dialogVisible.value = true
 }
 
-function openEdit(row) {
+async function openEdit(row) {
   isEdit.value = true
   Object.assign(form, {
     id: row.id,
@@ -103,7 +107,10 @@ function openEdit(row) {
     purchaseDate: row.purchaseDate || null,
     lastMaintenanceDate: row.lastMaintenanceDate || null,
     description: row.description || '',
+    attachmentIds: [],
   })
+  const files = await listAttachments('EQUIPMENT', row.id)
+  form.attachmentIds = files.map((a) => ({ fileId: a.id, url: a.url, caption: a.caption || '', available: a.available }))
   dialogVisible.value = true
 }
 
@@ -120,6 +127,7 @@ async function handleSave() {
       purchaseDate: form.purchaseDate || null,
       lastMaintenanceDate: form.lastMaintenanceDate || null,
       description: form.description || null,
+      attachmentIds: form.attachmentIds.map((item) => item.fileId),
     }
     if (isEdit.value) {
       await updateEquipment(form.id, data)
@@ -153,6 +161,7 @@ const showMaintenanceForm = ref(false)
 const maintenanceSaving = ref(false)
 const maintenanceFormRef = ref()
 const maintenanceForm = reactive({
+  attachmentIds: [],
   maintenanceTime: '',
   maintenanceContent: '',
   maintenancePerson: '',
@@ -194,6 +203,7 @@ function openMaintenanceForm() {
     maintenancePerson: '',
     maintenanceCost: null,
     remark: '',
+    attachmentIds: [],
   })
   showMaintenanceForm.value = true
 }
@@ -208,6 +218,7 @@ async function handleMaintenanceSave() {
       maintenancePerson: maintenanceForm.maintenancePerson || null,
       maintenanceCost: maintenanceForm.maintenanceCost,
       remark: maintenanceForm.remark || null,
+      attachmentIds: maintenanceForm.attachmentIds.map((item) => item.fileId),
     })
     ElMessage.success('登记成功，设备最近维护日期已同步')
     showMaintenanceForm.value = false
@@ -282,6 +293,9 @@ async function handleMaintenanceDelete(row) {
             <el-button type="primary" :icon="Search" @click="search">查询</el-button>
             <el-button @click="reset">重置</el-button>
           </el-form-item>
+        <el-form-item label="现场照片">
+          <ImageUploader v-model="maintenanceForm.attachmentIds" />
+        </el-form-item>
         </el-form>
         <div class="page-actions">
           <el-button :icon="Refresh" @click="load">刷新</el-button>
@@ -399,6 +413,9 @@ async function handleMaintenanceDelete(row) {
         <el-form-item label="描述" prop="description">
           <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit />
         </el-form-item>
+      <el-form-item label="现场照片">
+        <ImageUploader v-model="form.attachmentIds" />
+      </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>

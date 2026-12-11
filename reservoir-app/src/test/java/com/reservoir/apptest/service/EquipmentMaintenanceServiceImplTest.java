@@ -2,6 +2,7 @@ package com.reservoir.apptest.service;
 
 import com.reservoir.api.dto.EquipmentMaintenanceCreateRequest;
 import com.reservoir.application.service.EquipmentMaintenanceAppService;
+import com.reservoir.application.service.FileAppService;
 import com.reservoir.domain.equipment.adapter.repository.IEquipmentRepository;
 import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
 import com.reservoir.domain.equipment.model.entity.MaintenanceEntity;
@@ -18,6 +19,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,12 +33,16 @@ class EquipmentMaintenanceServiceImplTest {
 
     @Mock
     IEquipmentRepository equipmentRepository;
+    @Mock
+    FileAppService fileAppService;
 
     private EquipmentMaintenanceAppService service;
 
     @BeforeEach
     void setUp() {
-        service = new EquipmentMaintenanceAppService(equipmentRepository);
+        service = new EquipmentMaintenanceAppService(equipmentRepository, fileAppService);
+        lenient().when(equipmentRepository.saveMaintenance(any(MaintenanceEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private EquipmentEntity equipment(Long id, LocalDate lastMaintenanceDate) {
@@ -48,7 +54,7 @@ class EquipmentMaintenanceServiceImplTest {
     }
 
     private EquipmentMaintenanceCreateRequest request(String time) {
-        return new EquipmentMaintenanceCreateRequest(LocalDateTime.parse(time), "更换齿轮", "张工", null, null);
+        return new EquipmentMaintenanceCreateRequest(LocalDateTime.parse(time), "更换齿轮", "张工", null, null, null);
     }
 
     @Test
