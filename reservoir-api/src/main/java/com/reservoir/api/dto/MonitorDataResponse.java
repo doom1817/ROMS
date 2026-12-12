@@ -17,5 +17,6 @@ public record MonitorDataResponse(
         BigDecimal storageCapacity,
         String dataSource,
         String remark,
-        LocalDateTime createTime) {
+        LocalDateTime createTime,
+        Integer version) {
 }

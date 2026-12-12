@@ -33,6 +33,8 @@ public class ReservoirPO {
 
     private BigDecimal warningWaterLevel;
 
+    private BigDecimal guaranteeWaterLevel;
+
     private BigDecimal warningRainfall;
 
     private String description;

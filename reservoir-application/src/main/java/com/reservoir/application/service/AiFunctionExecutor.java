@@ -1,8 +1,12 @@
 package com.reservoir.application.service;
 
 import com.reservoir.domain.ai.model.valobj.AiFunctions;
+import com.reservoir.domain.equipment.adapter.repository.IEquipmentRepository;
+import com.reservoir.domain.equipment.model.entity.EquipmentEntity;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
+import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
 import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
@@ -14,6 +18,7 @@ import com.reservoir.types.common.RoleCodes;
 import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -42,17 +47,34 @@ public class AiFunctionExecutor {
     private final IWarningRepository warningRepository;
     private final IHazardRepository hazardRepository;
     private final TrendAppService trendAppService;
+    private final IInspectionRepository inspectionRepository;
+    private final IEquipmentRepository equipmentRepository;
 
+    /** 保留五参构造，兼容既有单元测试 */
     public AiFunctionExecutor(IReservoirRepository reservoirRepository,
                               IMonitorDataRepository monitorRepository,
                               IWarningRepository warningRepository,
                               IHazardRepository hazardRepository,
                               TrendAppService trendAppService) {
+        this(reservoirRepository, monitorRepository, warningRepository, hazardRepository,
+                trendAppService, null, null);
+    }
+
+    @Autowired
+    public AiFunctionExecutor(IReservoirRepository reservoirRepository,
+                              IMonitorDataRepository monitorRepository,
+                              IWarningRepository warningRepository,
+                              IHazardRepository hazardRepository,
+                              TrendAppService trendAppService,
+                              IInspectionRepository inspectionRepository,
+                              IEquipmentRepository equipmentRepository) {
         this.reservoirRepository = reservoirRepository;
         this.monitorRepository = monitorRepository;
         this.warningRepository = warningRepository;
         this.hazardRepository = hazardRepository;
         this.trendAppService = trendAppService;
+        this.inspectionRepository = inspectionRepository;
+        this.equipmentRepository = equipmentRepository;
     }
 
     /**
@@ -80,6 +102,8 @@ public class AiFunctionExecutor {
             case AiFunctions.TREND_HINT -> trendHint(reservoirId, intArg(args, "analysisHours", 24));
             case AiFunctions.ACTIVE_WARNINGS -> activeWarnings(reservoirId, intArg(args, "limit", 10));
             case AiFunctions.OPEN_HAZARDS -> openHazards(reservoirId, viewer, intArg(args, "limit", 10));
+            case AiFunctions.RECENT_INSPECTIONS -> recentInspections(reservoirId, viewer, intArg(args, "limit", 10));
+            case AiFunctions.EQUIPMENT_STATUS -> equipmentStatus(reservoirId, intArg(args, "limit", 20));
             default -> throw new BusinessException(400, "不支持的数据函数：" + name);
         };
     }
@@ -106,8 +130,8 @@ public class AiFunctionExecutor {
         }
         fact.put("未处理预警数", warningRepository.countPage(reservoirId,
                 DictEnums.WarningProcessStatus.UNPROCESSED.getCode(), null, null, null));
-        fact.put("未闭环隐患数", hazardRepository.countPage(reservoirId, null, null,
-                viewer == null ? null : viewer.id(), isInspector(viewer), null, false));
+        fact.put("未闭环隐患数", hazardRepository.countOpen(reservoirId,
+                viewer == null ? null : viewer.id(), isInspector(viewer)));
         return fact;
     }
 
@@ -198,12 +222,11 @@ public class AiFunctionExecutor {
         requireReservoir(reservoirId);
         Long viewerId = viewer == null ? null : viewer.id();
         boolean inspectorScope = isInspector(viewer);
-        List<HazardEntity> rows = hazardRepository.findPage(
-                reservoirId, null, null, viewerId, inspectorScope, null, false, 0, clamp(limit));
+        List<HazardEntity> rows = hazardRepository.findOpenPage(
+                reservoirId, viewerId, inspectorScope, 0, clamp(limit));
         Map<String, Object> fact = new LinkedHashMap<>();
         fact.put("条数", rows.size());
-        long total = hazardRepository.countPage(
-                reservoirId, null, null, viewerId, inspectorScope, null, false);
+        long total = hazardRepository.countOpen(reservoirId, viewerId, inspectorScope);
         fact.put("未闭环总数", total);
         fact.put("已截断", rows.size() < total);
         fact.put("说明", rows.size() < total
@@ -222,6 +245,71 @@ public class AiFunctionExecutor {
             row.put("位置", h.getLocation());
             row.put("期限", h.getDueDate() == null ? null : h.getDueDate().toString());
             row.put("上报时间", h.getReportTime());
+            return row;
+        }).toList());
+        return fact;
+    }
+
+    /** 近期巡检记录：INSPECTOR 仅限本人巡检记录，与 InspectionAppService 口径一致 */
+    private Map<String, Object> recentInspections(Long reservoirId, LoginUser viewer, int limit) {
+        requireReservoir(reservoirId);
+        if (inspectionRepository == null) {
+            return Map.of("说明", "当前环境未装配巡检查询能力");
+        }
+        Long effectiveInspectorId = isInspector(viewer) ? viewer.id() : null;
+        int want = clamp(limit);
+        List<InspectionEntity> rows = inspectionRepository.findPage(
+                reservoirId, effectiveInspectorId, null, null, null, 0, want);
+        long total = inspectionRepository.countPage(
+                reservoirId, effectiveInspectorId, null, null, null);
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("条数", rows.size());
+        fact.put("巡检总数", total);
+        fact.put("已截断", rows.size() < total);
+        fact.put("说明", rows.size() < total
+                ? "巡检记录共" + total + "条，此处只列出最近" + rows.size() + "条"
+                : "巡检记录共" + total + "条，已全部列出");
+        fact.put("按状态统计", rows.stream().collect(Collectors.groupingBy(
+                i -> String.valueOf(i.getStatus()), LinkedHashMap::new, Collectors.counting())));
+        fact.put("数据", rows.stream().map(i -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("巡检时间", i.getInspectionTime());
+            row.put("状态", i.getStatus());
+            row.put("巡检内容", i.getInspectionContent());
+            row.put("巡检结果", i.getInspectionResult());
+            return row;
+        }).toList());
+        return fact;
+    }
+
+    /** 设备健康状态：所有角色可读，返回当前水库设备按状态分布与明细 */
+    private Map<String, Object> equipmentStatus(Long reservoirId, int limit) {
+        requireReservoir(reservoirId);
+        if (equipmentRepository == null) {
+            return Map.of("说明", "当前环境未装配设备查询能力");
+        }
+        int want = clamp(limit);
+        List<EquipmentEntity> rows = equipmentRepository.findPage(reservoirId, null, null, 0, want);
+        long total = equipmentRepository.countPage(reservoirId, null, null);
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        for (DictEnums.EquipmentStatus st : DictEnums.EquipmentStatus.values()) {
+            byStatus.put(st.getCode(), equipmentRepository.countPage(reservoirId, null, st.getCode()));
+        }
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("设备总数", total);
+        fact.put("按状态统计", byStatus);
+        fact.put("条数", rows.size());
+        fact.put("已截断", rows.size() < total);
+        fact.put("说明", rows.size() < total
+                ? "设备共" + total + "台，此处只列出前" + rows.size() + "台；按状态统计为当前水库全量统计"
+                : "设备共" + total + "台，已全部列出");
+        fact.put("数据", rows.stream().map(e -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("设备名称", e.getEquipmentName());
+            row.put("设备类型", e.getEquipmentType());
+            row.put("安装位置", e.getLocation());
+            row.put("状态", e.getStatus());
+            row.put("最近维护日期", e.getLastMaintenanceDate() == null ? null : e.getLastMaintenanceDate().toString());
             return row;
         }).toList());
         return fact;

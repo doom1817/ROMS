@@ -1,7 +1,9 @@
 package com.reservoir.trigger.http;
 
+import com.reservoir.api.dto.HazardResponse;
 import com.reservoir.api.dto.InspectionCreateRequest;
 import com.reservoir.api.dto.InspectionResponse;
+import com.reservoir.api.dto.InspectionTransferHazardRequest;
 import com.reservoir.api.dto.InspectionUpdateRequest;
 import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.application.service.InspectionAppService;
@@ -109,5 +111,15 @@ public class InspectionController {
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
         service.voidInspection(id, request, user);
         return ApiResponse.success(null);
+    }
+
+    @Operation(summary = "巡检异常转隐患", description = "将异常状态的巡检记录一键转为待处理隐患，自动带出异常检查项的部位与说明，INSPECTOR 仅可操作本人记录")
+    @PostMapping("/{id}/transfer-hazard")
+    public ApiResponse<HazardResponse> transferToHazard(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) InspectionTransferHazardRequest request,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        return ApiResponse.success(ApiAssemblers.toHazardResponse(
+                service.transferToHazard(id, request, user)));
     }
 }

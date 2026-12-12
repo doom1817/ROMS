@@ -96,8 +96,7 @@ class AiFunctionExecutorTest {
         lenient().when(monitorRepository.findPage(eq(1L), isNull(), isNull(), eq(0), eq(1)))
                 .thenReturn(List.of(m));
         lenient().when(warningRepository.countPage(any(), any(), any(), any(), any())).thenReturn(3L);
-        lenient().when(hazardRepository.countPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean()))
-                .thenReturn(2L);
+        lenient().when(hazardRepository.countOpen(any(), any(), anyBoolean())).thenReturn(2L);
 
         Map<String, Object> fact = (Map<String, Object>) executor.execute(
                 "get_reservoir_overview", 1L, manager, Map.of());
@@ -111,15 +110,15 @@ class AiFunctionExecutorTest {
 
     @Test
     void shouldScopeHazardsToInspectorOwnRecords() {
-        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
-                anyInt(), anyInt())).thenReturn(List.of(new HazardEntity()));
+        lenient().when(hazardRepository.findOpenPage(any(), any(), anyBoolean(), anyInt(), anyInt()))
+                .thenReturn(List.of(new HazardEntity()));
 
         executor.execute("get_open_hazards", 1L, inspector, Map.of());
 
         ArgumentCaptor<Long> viewerId = ArgumentCaptor.forClass(Long.class);
         ArgumentCaptor<Boolean> scope = ArgumentCaptor.forClass(Boolean.class);
-        verify(hazardRepository).findPage(eq(1L), any(), any(), viewerId.capture(),
-                scope.capture(), any(), anyBoolean(), anyInt(), anyInt());
+        verify(hazardRepository).findOpenPage(eq(1L), viewerId.capture(),
+                scope.capture(), anyInt(), anyInt());
         // INSPECTOR 必须带本人 id 且开启范围过滤，否则问答会泄露他人的隐患
         assertThat(viewerId.getValue()).isEqualTo(7L);
         assertThat(scope.getValue()).isTrue();
@@ -127,15 +126,14 @@ class AiFunctionExecutorTest {
 
     @Test
     void shouldNotScopeHazardsForManager() {
-        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
-                anyInt(), anyInt())).thenReturn(List.of(new HazardEntity()));
+        lenient().when(hazardRepository.findOpenPage(any(), any(), anyBoolean(), anyInt(), anyInt()))
+                .thenReturn(List.of(new HazardEntity()));
 
         executor.execute("get_open_hazards", 1L, manager, Map.of());
 
         ArgumentCaptor<Boolean> scope = ArgumentCaptor.forClass(Boolean.class);
-        // 隐患 findPage 第 5 个参数是基本类型 boolean，匹配器也要用 anyBoolean
-        verify(hazardRepository).findPage(eq(1L), any(), any(), any(), scope.capture(),
-                any(), anyBoolean(), anyInt(), anyInt());
+        // 隐患 findOpenPage 第 3 个参数是基本类型 boolean，匹配器也要用 anyBoolean
+        verify(hazardRepository).findOpenPage(eq(1L), any(), scope.capture(), anyInt(), anyInt());
         assertThat(scope.getValue()).isFalse();
     }
 
@@ -227,10 +225,9 @@ class AiFunctionExecutorTest {
         HazardEntity h2 = new HazardEntity();
         h2.setHazardLevel("较大");
         h2.setProcessStatus("待处理");
-        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
-                anyInt(), anyInt())).thenReturn(List.of(h1, h2));
-        lenient().when(hazardRepository.countPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean()))
-                .thenReturn(2L);
+        lenient().when(hazardRepository.findOpenPage(any(), any(), anyBoolean(), anyInt(), anyInt()))
+                .thenReturn(List.of(h1, h2));
+        lenient().when(hazardRepository.countOpen(any(), any(), anyBoolean())).thenReturn(2L);
 
         Map<String, Object> fact = (Map<String, Object>) executor.execute(
                 "get_open_hazards", 1L, manager, Map.of());
@@ -259,10 +256,9 @@ class AiFunctionExecutorTest {
     @Test
     @SuppressWarnings("unchecked")
     void shouldReportHazardTotalWhenTruncated() {
-        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
-                anyInt(), anyInt())).thenReturn(List.of(new HazardEntity()));
-        lenient().when(hazardRepository.countPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean()))
-                .thenReturn(9L);
+        lenient().when(hazardRepository.findOpenPage(any(), any(), anyBoolean(), anyInt(), anyInt()))
+                .thenReturn(List.of(new HazardEntity()));
+        lenient().when(hazardRepository.countOpen(any(), any(), anyBoolean())).thenReturn(9L);
 
         Map<String, Object> fact = (Map<String, Object>) executor.execute(
                 "get_open_hazards", 1L, manager, Map.of("limit", 1));

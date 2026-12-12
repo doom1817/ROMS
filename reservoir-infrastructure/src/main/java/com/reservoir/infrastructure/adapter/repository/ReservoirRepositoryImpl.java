@@ -67,6 +67,11 @@ public class ReservoirRepositoryImpl implements IReservoirRepository {
     }
 
     @Override
+    public long countAll() {
+        return reservoirMapper.selectCount(null);
+    }
+
+    @Override
     public List<ReservoirEntity> findPage(String keyword, int offset, int size) {
         Page<ReservoirPO> page = new Page<>(offset / Math.max(size, 1) + 1L, size);
         page.setSearchCount(false);
@@ -142,6 +147,7 @@ public class ReservoirRepositoryImpl implements IReservoirRepository {
         e.setDesignedCapacity(p.getDesignedCapacity());
         e.setNormalWaterLevel(p.getNormalWaterLevel());
         e.setWarningWaterLevel(p.getWarningWaterLevel());
+        e.setGuaranteeWaterLevel(p.getGuaranteeWaterLevel());
         e.setWarningRainfall(p.getWarningRainfall());
         e.setDescription(p.getDescription());
         e.setCreateTime(p.getCreateTime());
@@ -160,6 +166,7 @@ public class ReservoirRepositoryImpl implements IReservoirRepository {
         p.setDesignedCapacity(e.getDesignedCapacity());
         p.setNormalWaterLevel(e.getNormalWaterLevel());
         p.setWarningWaterLevel(e.getWarningWaterLevel());
+        p.setGuaranteeWaterLevel(e.getGuaranteeWaterLevel());
         p.setWarningRainfall(e.getWarningRainfall());
         p.setDescription(e.getDescription());
         p.setCreateTime(e.getCreateTime());

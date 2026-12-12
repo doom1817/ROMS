@@ -110,9 +110,10 @@ class FileUploadIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].available").value(true));
 
+        // 已绑定业务记录的附件一律不能通过文件接口删除，须通过编辑业务记录移除
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/files/" + fileId).header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk());
-        assertEquals(null, attachmentMapper.selectById(fileId));
+                .andExpect(status().isConflict());
+        assertNotNull(attachmentMapper.selectById(fileId));
     }
 }

@@ -26,11 +26,22 @@ CREATE TABLE IF NOT EXISTS reservoir_info (
     designed_capacity DECIMAL(12,2),
     normal_water_level DECIMAL(8,2),
     warning_water_level DECIMAL(8,2),
+    guarantee_water_level DECIMAL(8,2),
     warning_rainfall DECIMAL(8,2),
     description VARCHAR(500),
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB COMMENT='水库基础信息表';
+
+-- 存量测试库若已存在 reservoir_info，幂等补齐 guarantee_water_level 列
+SET @has_gwl := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reservoir_info' AND COLUMN_NAME = 'guarantee_water_level');
+SET @sql_gwl := IF(@has_gwl = 0,
+    'ALTER TABLE reservoir_info ADD COLUMN guarantee_water_level DECIMAL(8,2) AFTER warning_water_level',
+    'SELECT 1');
+PREPARE stmt_gwl FROM @sql_gwl;
+EXECUTE stmt_gwl;
+DEALLOCATE PREPARE stmt_gwl;
 
 CREATE TABLE IF NOT EXISTS monitor_data (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -142,13 +153,17 @@ CREATE TABLE hazard_record (
     void_reason VARCHAR(500),
     voided_by BIGINT,
     void_time DATETIME,
+    source_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL',
+    inspection_id BIGINT,
     INDEX idx_hazard_status (process_status),
     INDEX idx_hazard_assignee (assignee_id, process_status),
+    INDEX idx_hazard_inspection (inspection_id),
     CONSTRAINT fk_hazard_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_hazard_reporter FOREIGN KEY (reporter_id) REFERENCES sys_user(id),
     CONSTRAINT fk_hazard_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),
     CONSTRAINT fk_hazard_assignee FOREIGN KEY (assignee_id) REFERENCES sys_user(id),
-    CONSTRAINT fk_hazard_rechecker FOREIGN KEY (recheck_id) REFERENCES sys_user(id)
+    CONSTRAINT fk_hazard_rechecker FOREIGN KEY (recheck_id) REFERENCES sys_user(id),
+    CONSTRAINT fk_hazard_inspection FOREIGN KEY (inspection_id) REFERENCES inspection_record(id) ON DELETE SET NULL
 ) ENGINE=InnoDB COMMENT='安全隐患记录表';
 
 CREATE TABLE IF NOT EXISTS warning_record (
@@ -172,6 +187,8 @@ CREATE TABLE IF NOT EXISTS warning_record (
     void_time DATETIME,
     hazard_id BIGINT COMMENT 'P2：由该预警转出的隐患，只存预警侧避免双写不一致',
     process_decision VARCHAR(20) COMMENT 'P2 处理方式：已处理/无需处理/转隐患',
+    trigger_count INT NOT NULL DEFAULT 1 COMMENT '持续越限累计触发次数',
+    last_trigger_time DATETIME COMMENT '最近一次持续越限触发时间',
     CONSTRAINT fk_warning_reservoir FOREIGN KEY (reservoir_id) REFERENCES reservoir_info(id),
     CONSTRAINT fk_warning_monitor FOREIGN KEY (monitor_data_id) REFERENCES monitor_data(id) ON DELETE SET NULL,
     CONSTRAINT fk_warning_handler FOREIGN KEY (handler_id) REFERENCES sys_user(id),

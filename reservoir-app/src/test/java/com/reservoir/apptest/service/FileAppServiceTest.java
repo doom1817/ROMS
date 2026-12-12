@@ -11,9 +11,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
@@ -90,5 +93,20 @@ class FileAppServiceTest {
         verify(storage).delete("/uploads/a.jpg");
         verify(storage).delete("/uploads/b.png");
         verify(repository).deleteByTarget("INSPECTION", 3L);
+    }
+
+    @Test
+    void shouldCleanStalePendingAttachmentsAndDiskFiles() {
+        AttachmentEntity stale = new AttachmentEntity();
+        stale.setId(11L);
+        stale.setTargetType(AttachmentEntity.PENDING);
+        stale.setFilePath("/uploads/orphan.png");
+        when(repository.findStalePending(any(LocalDateTime.class))).thenReturn(List.of(stale));
+
+        int cleaned = service.cleanupStalePending(Duration.ofHours(24));
+
+        assertThat(cleaned).isEqualTo(1);
+        verify(storage).delete("/uploads/orphan.png");
+        verify(repository).deleteById(11L);
     }
 }

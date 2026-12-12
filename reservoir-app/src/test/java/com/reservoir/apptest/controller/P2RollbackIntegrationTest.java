@@ -104,7 +104,8 @@ class P2RollbackIntegrationTest {
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"decision\":\"转隐患\",\"hazardTitle\":\"应回滚的隐患\"}"))
-                .andExpect(status().isInternalServerError());
+                // 数据库完整性异常统一兜底为 409，不再把原始 SQL 异常冒泡成 500
+                .andExpect(status().isConflict());
 
         // 回滚断言：预警保持未处理、未处理预警未被删除、隐患无残留
         MvcResult after = mockMvc.perform(get("/warnings")

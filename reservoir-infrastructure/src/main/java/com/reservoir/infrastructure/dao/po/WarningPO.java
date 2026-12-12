@@ -60,4 +60,8 @@ public class WarningPO {
     private Long hazardId;
 
     private String processDecision;
+
+    private Integer triggerCount;
+
+    private LocalDateTime lastTriggerTime;
 }

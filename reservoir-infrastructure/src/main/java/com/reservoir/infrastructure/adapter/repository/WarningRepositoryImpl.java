@@ -91,6 +91,30 @@ public class WarningRepositoryImpl implements IWarningRepository {
                         DictEnums.WarningProcessStatus.UNPROCESSED.getCode()));
     }
 
+    @Override
+    public long countByHandlerId(Long userId) {
+        // 不加 voided 过滤：外键对作废行依然生效
+        return mapper.selectCount(new LambdaQueryWrapper<WarningPO>()
+                .eq(WarningPO::getHandlerId, userId));
+    }
+
+    @Override
+    public Optional<WarningEntity> findLatestUnprocessedSince(Long reservoirId, String warningType,
+                                                              LocalDateTime since) {
+        if (reservoirId == null || warningType == null || since == null) {
+            return Optional.empty();
+        }
+        WarningPO po = mapper.selectOne(new LambdaQueryWrapper<WarningPO>()
+                .eq(WarningPO::getVoided, false)
+                .eq(WarningPO::getReservoirId, reservoirId)
+                .eq(WarningPO::getWarningType, warningType)
+                .eq(WarningPO::getProcessStatus, DictEnums.WarningProcessStatus.UNPROCESSED.getCode())
+                .ge(WarningPO::getCreateTime, since)
+                .orderByDesc(WarningPO::getCreateTime)
+                .last("LIMIT 1"));
+        return Optional.ofNullable(po).map(this::toEntity);
+    }
+
     private LambdaQueryWrapper<WarningPO> filterWrapper(Long reservoirId, String processStatus,
                                                         String warningType, LocalDateTime startTime,
                                                         LocalDateTime endTime) {
@@ -132,8 +156,13 @@ public class WarningRepositoryImpl implements IWarningRepository {
         e.setProcessTime(p.getProcessTime());
         e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
         e.setVoided(Boolean.TRUE.equals(p.getVoided()));
+        e.setVoidReason(p.getVoidReason());
+        e.setVoidedBy(p.getVoidedBy());
+        e.setVoidTime(p.getVoidTime());
         e.setHazardId(p.getHazardId());
         e.setProcessDecision(p.getProcessDecision());
+        e.setTriggerCount(p.getTriggerCount() == null ? 1 : p.getTriggerCount());
+        e.setLastTriggerTime(p.getLastTriggerTime());
         return e;
     }
 
@@ -159,6 +188,8 @@ public class WarningRepositoryImpl implements IWarningRepository {
         p.setVoidTime(e.getVoidTime());
         p.setHazardId(e.getHazardId());
         p.setProcessDecision(e.getProcessDecision());
+        p.setTriggerCount(e.getTriggerCount() == null ? 1 : e.getTriggerCount());
+        p.setLastTriggerTime(e.getLastTriggerTime());
         return p;
     }
 }

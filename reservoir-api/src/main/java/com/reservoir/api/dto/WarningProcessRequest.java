@@ -14,5 +14,11 @@ public record WarningProcessRequest(
         String result,
         @Size(max = 100, message = "隐患标题不能超过100字")
         String hazardTitle,
-        String hazardLevel) {
+        String hazardLevel,
+        Integer version) {
+
+    /** 兼容未传版本的旧调用方 */
+    public WarningProcessRequest(String decision, String result, String hazardTitle, String hazardLevel) {
+        this(decision, result, hazardTitle, hazardLevel, null);
+    }
 }

@@ -30,4 +30,10 @@ public interface IWarningRepository {
     WarningEntity save(WarningEntity entity);
 
     long countUnprocessed();
+
+    /** 作为预警处理人关联的预警数，含作废行（外键对作废行仍生效），删除用户前校验 */
+    long countByHandlerId(Long userId);
+
+    /** 查找冷却窗口内同水库同类型的最新一条未处理预警（持续越限防刷屏用） */
+    Optional<WarningEntity> findLatestUnprocessedSince(Long reservoirId, String warningType, LocalDateTime since);
 }

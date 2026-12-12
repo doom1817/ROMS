@@ -38,7 +38,7 @@ public final class ApiAssemblers {
     public static MonitorDataResponse toMonitorDataResponse(MonitorDataEntity e) {
         return new MonitorDataResponse(e.getId(), e.getReservoirId(), e.getMonitorTime(),
                 e.getWaterLevel(), e.getRainfall(), e.getStorageCapacity(),
-                e.getDataSource(), e.getRemark(), e.getCreateTime());
+                e.getDataSource(), e.getRemark(), e.getCreateTime(), e.getVersion());
     }
 
     public static MonitorStatisticsResponse toStatisticsResponse(MonitorStatisticsVO vo) {
@@ -49,7 +49,8 @@ public final class ApiAssemblers {
         return new TrendHintResponse(v.estimable(), v.reasonCode(), v.reasonText(), v.strategy(),
                 v.slope(), v.intercept(), v.curvature(), v.rSquared(), v.sampleCount(),
                 v.windowStart(), v.windowEnd(), v.currentWaterLevel(), v.forecastWaterLevel(),
-                v.intervalLower(), v.intervalUpper(), v.warningWaterLevel(), v.leadHours());
+                v.intervalLower(), v.intervalUpper(), v.warningWaterLevel(), v.leadHours(),
+                v.riskLevel());
     }
 
     public static WarningResponse toWarningResponse(WarningEntity e) {
@@ -57,7 +58,8 @@ public final class ApiAssemblers {
                 e.getWarningType(), e.getWarningValue(), e.getWarningThreshold(),
                 e.getWarningLevel(), e.getWarningContent(), e.getProcessStatus(),
                 e.getHandlerId(), e.getProcessResult(), e.getCreateTime(), e.getProcessTime(),
-                e.getHazardId(), e.getProcessDecision());
+                e.getHazardId(), e.getProcessDecision(), e.getVersion(),
+                e.getTriggerCount(), e.getLastTriggerTime());
     }
 
     public static HazardResponse toHazardResponse(HazardEntity e) {
@@ -68,7 +70,8 @@ public final class ApiAssemblers {
                 e.getReportTime(), e.getHandleTime(),
                 e.getPriority(), e.getAssigneeId(), e.getAssignTime(), e.getDueDate(),
                 e.getSubmitTime(), e.getRecheckId(), e.getRecheckTime(),
-                e.getRecheckResult(), e.getRecheckPassed(), e.getCloseType());
+                e.getRecheckResult(), e.getRecheckPassed(), e.getCloseType(), e.getVersion(),
+                e.getSourceType(), e.getInspectionId());
     }
 
     public static InspectionResponse toInspectionResponse(InspectionEntity e) {
@@ -82,7 +85,8 @@ public final class ApiAssemblers {
                 e.getInspectionTime(), e.getInspectionContent(), e.getInspectionResult(),
                 e.getStatus(), e.getAttachmentUrl(), e.getCreateTime(),
                 items == null ? List.of() : items.stream()
-                        .map(ApiAssemblers::toInspectionItemResponse).toList());
+                        .map(ApiAssemblers::toInspectionItemResponse).toList(),
+                e.getVersion());
     }
 
     public static InspectionItemResponse toInspectionItemResponse(InspectionItemEntity e) {

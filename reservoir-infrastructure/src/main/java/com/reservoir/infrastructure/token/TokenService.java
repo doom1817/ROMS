@@ -1,6 +1,8 @@
 package com.reservoir.infrastructure.token;
 
+import com.reservoir.domain.user.adapter.repository.ITokenStore;
 import com.reservoir.types.context.LoginUser;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 已知限制：进程重启后全部令牌失效，毕设场景可接受；若要持久化，替换本类实现即可。
  */
 @Service
-public class TokenService {
+public class TokenService implements ITokenStore {
 
     static final long DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L;
 
@@ -60,6 +62,21 @@ public class TokenService {
         if (userId != null) {
             tokens.entrySet().removeIf(entry -> userId.equals(entry.getValue().user().id()));
         }
+    }
+
+    /** 定期清理已过期但长期未被访问的会话，避免内存 Map 无限增长 */
+    @Scheduled(fixedDelayString = "${app.token.cleanup-interval-ms:3600000}")
+    public int evictExpired() {
+        long now = System.currentTimeMillis();
+        int[] removed = {0};
+        tokens.entrySet().removeIf(entry -> {
+            if (entry.getValue().expiresAt() < now) {
+                removed[0]++;
+                return true;
+            }
+            return false;
+        });
+        return removed[0];
     }
 
     private record TokenEntry(LoginUser user, long expiresAt) {

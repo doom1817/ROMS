@@ -115,6 +115,7 @@ const saving = ref(false)
 const formRef = ref()
 const form = reactive({
   id: null,
+  version: null,
   reservoirId: null,
   monitorTime: '',
   dataSource: '',
@@ -133,6 +134,7 @@ function openCreate() {
   isEdit.value = false
   Object.assign(form, {
     id: null,
+    version: null,
     reservoirId: query.reservoirId,
     monitorTime: '',
     dataSource: '',
@@ -148,6 +150,7 @@ function openEdit(row) {
   isEdit.value = true
   Object.assign(form, {
     id: row.id,
+    version: row.version ?? null,
     reservoirId: row.reservoirId,
     monitorTime: formatTime(row.monitorTime),
     dataSource: row.dataSource || '',
@@ -177,7 +180,7 @@ async function handleSave() {
       remark: form.remark || null,
     }
     if (isEdit.value) {
-      await updateMonitorData(form.id, data)
+      await updateMonitorData(form.id, { ...data, version: form.version })
       ElMessage.success('修改成功，已按新值重算预警')
     } else {
       await createMonitorData(data)

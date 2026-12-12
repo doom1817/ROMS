@@ -7,6 +7,7 @@ import com.reservoir.infrastructure.dao.mapper.AttachmentMapper;
 import com.reservoir.infrastructure.dao.po.AttachmentPO;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,6 +64,14 @@ public class AttachmentRepositoryImpl implements IAttachmentRepository {
         return mapper.selectCount(new LambdaQueryWrapper<AttachmentPO>()
                 .eq(AttachmentPO::getTargetType, targetType)
                 .eq(AttachmentPO::getTargetId, targetId));
+    }
+
+    @Override
+    public List<AttachmentEntity> findStalePending(LocalDateTime before) {
+        return mapper.selectList(new LambdaQueryWrapper<AttachmentPO>()
+                        .eq(AttachmentPO::getTargetType, AttachmentEntity.PENDING)
+                        .lt(AttachmentPO::getUploadTime, before))
+                .stream().map(this::toEntity).toList();
     }
 
     private AttachmentEntity toEntity(AttachmentPO p) {

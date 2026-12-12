@@ -2,6 +2,7 @@ package com.reservoir.domain.file.adapter.repository;
 
 import com.reservoir.domain.file.model.entity.AttachmentEntity;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,4 +22,7 @@ public interface IAttachmentRepository {
 
     /** 统计某业务记录已绑定的附件数，用于 6 张上限校验 */
     long countByTarget(String targetType, Long targetId);
+
+    /** 查询早于指定时间仍处于 PENDING 状态的孤儿附件，供定时清理任务回收 */
+    List<AttachmentEntity> findStalePending(LocalDateTime before);
 }

@@ -47,7 +47,7 @@ public class StatisticsAppService {
         if (startTime != null && endTime != null && startTime.isAfter(endTime)) {
             throw new BusinessException(400, "开始时间不能晚于结束时间");
         }
-        long reservoirCount = reservoirRepository.findAll().size();
+        long reservoirCount = reservoirRepository.countAll();
         long monitorDataCount = monitorRepository.countPage(null, startTime, endTime);
         long unprocessedWarningCount = warningRepository.countUnprocessed();
         long unprocessedHazardCount = hazardRepository.countUnprocessed();

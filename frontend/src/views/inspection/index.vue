@@ -66,6 +66,7 @@ const formRef = ref()
 const form = reactive({
   attachmentIds: [],
   id: null,
+  version: null,
   reservoirId: null,
   inspectionTime: '',
   inspectionContent: '',
@@ -120,6 +121,7 @@ function openCreate() {
   isEdit.value = false
   Object.assign(form, {
     id: null,
+    version: null,
     reservoirId: query.reservoirId,
     inspectionTime: '',
     inspectionContent: '',
@@ -136,6 +138,7 @@ async function openEdit(row) {
   isEdit.value = true
   Object.assign(form, {
     id: row.id,
+    version: row.version ?? null,
     reservoirId: row.reservoirId,
     inspectionTime: formatTime(row.inspectionTime),
     inspectionContent: row.inspectionContent || '',
@@ -151,6 +154,7 @@ async function openEdit(row) {
     listAttachments('INSPECTION', row.id),
   ])
   const saved = detail?.items ?? []
+  form.version = detail?.version ?? row.version ?? null
   form.items = saved.length
     ? saved.map((item) => ({
         itemType: item.itemType,
@@ -191,7 +195,7 @@ async function handleSave() {
       items,
     }
     if (isEdit.value) {
-      await updateInspection(form.id, data)
+      await updateInspection(form.id, { ...data, version: form.version })
       ElMessage.success('修改成功')
     } else {
       await createInspection(data)

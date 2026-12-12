@@ -7,7 +7,9 @@ import com.reservoir.api.dto.HazardRecheckRequest;
 import com.reservoir.api.dto.HazardSubmitRequest;
 import com.reservoir.api.dto.VoidRequest;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
+import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.domain.user.adapter.repository.IUserRepository;
 import com.reservoir.domain.user.model.entity.SysUserEntity;
@@ -18,6 +20,7 @@ import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
 import com.reservoir.types.annotations.OperationLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,15 +54,27 @@ public class HazardAppService {
     private final IReservoirRepository reservoirRepository;
     private final FileAppService fileAppService;
     private final IUserRepository userRepository;
+    private final IInspectionRepository inspectionRepository;
 
+    /** 兼容旧单测的四参构造 */
     public HazardAppService(IHazardRepository hazardRepository,
                             IReservoirRepository reservoirRepository,
                             FileAppService fileAppService,
                             IUserRepository userRepository) {
+        this(hazardRepository, reservoirRepository, fileAppService, userRepository, null);
+    }
+
+    @Autowired
+    public HazardAppService(IHazardRepository hazardRepository,
+                            IReservoirRepository reservoirRepository,
+                            FileAppService fileAppService,
+                            IUserRepository userRepository,
+                            IInspectionRepository inspectionRepository) {
         this.hazardRepository = hazardRepository;
         this.reservoirRepository = reservoirRepository;
         this.fileAppService = fileAppService;
         this.userRepository = userRepository;
+        this.inspectionRepository = inspectionRepository;
     }
 
     public PageResult<HazardEntity> page(Long reservoirId, String hazardLevel, String processStatus,
@@ -108,6 +123,25 @@ public class HazardAppService {
                 request.hazardContent(),
                 level,
                 request.location());
+        if (request.inspectionId() != null) {
+            if (inspectionRepository == null) {
+                throw new BusinessException(400, "当前环境不支持关联巡检记录");
+            }
+            InspectionEntity inspection = inspectionRepository.findById(request.inspectionId())
+                    .orElseThrow(() -> new BusinessException(404, "来源巡检记录不存在"));
+            if (RoleCodes.INSPECTOR.equals(reporter.roleCode())
+                    && !reporter.id().equals(inspection.getInspectorId())) {
+                throw new BusinessException(404, "来源巡检记录不存在");
+            }
+            if (inspection.isVoided()) {
+                throw new BusinessException(409, "来源巡检记录已作废，不可关联");
+            }
+            if (!request.reservoirId().equals(inspection.getReservoirId())) {
+                throw new BusinessException(400, "隐患与来源巡检记录的所属水库不一致");
+            }
+            hazard.setSourceType("INSPECTION");
+            hazard.setInspectionId(inspection.getId());
+        }
         HazardEntity saved = hazardRepository.save(hazard);
         fileAppService.bind("HAZARD", saved.getId(), request.attachmentIds());
         OperationLogContext.record("标题", null, saved.getHazardTitle());
@@ -126,6 +160,7 @@ public class HazardAppService {
         }
         HazardEntity hazard = requireHazard(id);
         requireNotVoided(hazard);
+        VersionGuard.check(hazard.getVersion(), request.version());
         if (request.dueDate().isBefore(LocalDate.now())) {
             throw new BusinessException(400, "办理期限不能早于今天");
         }
@@ -165,6 +200,7 @@ public class HazardAppService {
                 && (hazard.getAssigneeId() == null || !hazard.getAssigneeId().equals(operator.id()))) {
             throw new BusinessException(403, "只有责任人本人或管理员可以提交处理");
         }
+        VersionGuard.check(hazard.getVersion(), request.version());
         String beforeStatus = hazard.getProcessStatus();
         hazard.submit(request.result(), operator.id());
         hazardRepository.save(hazard);
@@ -179,6 +215,7 @@ public class HazardAppService {
         requireManager(operator);
         HazardEntity hazard = requireHazard(id);
         requireNotVoided(hazard);
+        VersionGuard.check(hazard.getVersion(), request.version());
         String beforeStatus = hazard.getProcessStatus();
         if (Boolean.TRUE.equals(request.passed())) {
             hazard.passReview(operator.id(), request.result());
@@ -203,6 +240,7 @@ public class HazardAppService {
     public void process(Long id, HazardProcessRequest request, LoginUser operator) {
         HazardEntity hazard = requireHazard(id);
         requireNotVoided(hazard);
+        VersionGuard.check(hazard.getVersion(), request.version());
         String beforeStatus = hazard.getProcessStatus();
         String routedAction = switch (beforeStatus) {
             case "待处理" -> {

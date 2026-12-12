@@ -142,7 +142,11 @@ async function handleProcess() {
   await formRef.value.validate()
   saving.value = true
   try {
-    const payload = { decision: decision.value, result: result.value || null }
+    const payload = {
+      decision: decision.value,
+      result: result.value || null,
+      version: current.value?.version ?? null,
+    }
     if (decision.value === '转隐患') {
       payload.hazardTitle = hazardTitle.value
       payload.hazardLevel = hazardLevel.value

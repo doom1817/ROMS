@@ -8,14 +8,14 @@
 
 | 模块 | 主要能力 |
 | --- | --- |
-| 认证与权限 | 登录/登出、当前用户查询、用户增删改查与启停、角色分配；三类角色接口级鉴权，bcrypt 口令校验，服务端内存令牌 |
-| 水库基础信息 | 水库台账分页与关键字检索、增删改查；六类关联数据存在时禁止删除（409） |
-| 监测与预警 | 监测数据分页筛选与增删改查、CSV 模板导入导出；保存时按阈值生成预警并去重；水位趋势提前提示（加权拟合外推 6 小时）；预警处置支持转隐患 |
+| 认证与权限 | 登录/登出（含审计留痕）、当前用户查询、用户增删改查与启停、角色分配；三类角色接口级鉴权，bcrypt 口令校验，`ITokenStore` 内存令牌（改角色/停用即时吊销、定时清理过期会话） |
+| 水库基础信息 | 水库台账分页与关键字检索、增删改查；支持正常蓄水位/警戒水位/保证水位递进校验；六类关联数据存在时禁止删除（409） |
+| 监测与预警 | 监测数据分页筛选与增删改查、CSV 模板导入导出；支持二级水位阈值（警戒/保证水位）与冷却窗口持续越限折叠（累加 `triggerCount`）；水位趋势提前提示（加权拟合外推 6 小时，按风险分级达标才落库）；预警处置支持转隐患 |
 | 设备与维修 | 设备台账、状态筛选、详情；维修记录子资源分页与登记，登记时联动最近维护日期 |
-| 巡检与隐患 | 巡检记录与检查清单（四类对象、结果推导主状态）；隐患四态闭环：上报 → 分派 → 提交 → 复核，含优先级、位置、期限、时间线与逾期标记；INSPECTOR 仅可见本人上报或被指派的数据 |
-| 统计看板 | 总览指标（水库数、监测量、未处理预警/隐患、设备状态）与指定时间范围的趋势序列 |
-| AI 辅助 | 运行报告生成与分页；智能问答基于 function calling 调用服务端数据函数取数，答案数值逐项核对出处，无出处即降级，不编造数据 |
-| 审计与并发 | `@OperationLog` 注解 + AOP 环绕记录关键操作；四表 `@Version` 乐观锁（冲突返回 409）；逻辑作废在各查询口径统一排除 |
+| 巡检与隐患 | 巡检记录与检查清单（四类对象、结果推导主状态），异常巡检支持一键转隐患；隐患四态闭环：上报 → 分派 → 提交 → 复核，含来源溯源（手工/预警/巡检）、优先级、位置、期限、时间线与逾期标记；INSPECTOR 仅可见本人上报或被指派的数据 |
+| 统计与工作台 | 总览指标（水库数、监测量、未处理预警/隐患、设备状态）、指定时间范围趋势序列，以及角色驱动的个人待办工作台聚合（`GET /workbench/todos`） |
+| AI 辅助 | 运行报告按日报（1 天）/周报（7 天）/月报（30 天）真实窗口聚合运行快照并支持本地降级；智能问答基于 7 个只读 function calling 函数覆盖全业务域，答案数值逐项核对出处，无出处即降级 |
+| 审计与并发 | `@OperationLog` 切面（事务外层隔离）记录关键业务与认证操作；四表 `@Version` 乐观锁前后端端到端透传（冲突返回 409）；逻辑作废统一排除；定时回收孤儿 `PENDING` 附件 |
 
 ## 技术栈
 
@@ -24,7 +24,7 @@
 | 前端 | Vue 3、Vite 6、Element Plus、Pinia、Vue Router、Axios、ECharts |
 | 后端 | Java 21、Spring Boot 3.4.5、MyBatis-Plus 3.5.12、springdoc-openapi |
 | 数据库 | MySQL 8.0 |
-| 测试 | JUnit 5、Spring Boot Test、Mockito（176 个用例） |
+| 测试 | JUnit 5、Spring Boot Test、Mockito（200 个用例） |
 | 构建 | Maven 3.9+、npm |
 
 ## 系统架构
@@ -41,8 +41,8 @@ types ← api ← application ← trigger ← app
 | `reservoir-types` | 通用类型：`ApiResponse`、`PageResult`、`BusinessException`、`@RequireRoles`、登录上下文、业务字典 |
 | `reservoir-api` | 对外契约：请求/响应 DTO（record + 校验注解） |
 | `reservoir-domain` | 领域层：实体、值对象、状态机、领域服务（`WarningRule`、`TrendDomainService`）、仓储接口 |
-| `reservoir-infrastructure` | 基础设施：PO、Mapper、仓储实现、Token 服务、本地文件存储、操作日志切面 |
-| `reservoir-application` | 应用服务：跨聚合流程编排与事务边界，包含 AI 网关与配置 |
+| `reservoir-infrastructure` | 基础设施：PO、Mapper、仓储实现、Token 服务、AI 对话 HTTP 网关、本地文件存储、操作日志切面 |
+| `reservoir-application` | 应用服务：跨聚合流程编排与事务边界，包含 AI/趋势配置装配 |
 | `reservoir-trigger` | 触发器：Controller、认证/角色拦截器、DTO 转换器、统一异常处理 |
 | `reservoir-app` | 启动与装配：`Application`、Web/MyBatis/OpenAPI 配置 |
 
@@ -83,7 +83,7 @@ Windows 环境可直接运行 `start-backend.bat` 启动后端。演示账号与
 mvn test
 ```
 
-测试使用独立库 `reservoir_management_test`，由 `reservoir-app/src/test/resources/schema-test.sql` 自动建表。176 个用例覆盖认证与权限、监测预警联动、趋势算法、设备维修、巡检与隐患闭环、CSV 导入导出、乐观锁与逻辑作废、操作日志、AI function calling 循环与防幻觉、令牌与文件服务。
+测试使用独立库 `reservoir_management_test`，由 `reservoir-app/src/test/resources/schema-test.sql` 自动建表。200 个用例覆盖认证与权限、监测预警联动与二级阈值冷却折叠、趋势算法与风险分级、设备维修、巡检转隐患与隐患四态闭环、个人工作台待办、CSV 导入导出、端到端乐观锁与逻辑作废、操作日志与定时清理、AI 周期报告与 7 函数问答防幻觉。
 
 前端构建：
 

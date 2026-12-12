@@ -173,6 +173,57 @@ CREATE TABLE IF NOT EXISTS inspection_item (
 ) ENGINE=InnoDB COMMENT='巡检检查项表';
 
 -- -------------------------------------------------------------------
+-- 5. V2.1 P2 增量列：巡检转隐患溯源、保证水位二级阈值、预警持续越限计数
+-- -------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS migrate_v21_p2;
+
+DELIMITER $$
+CREATE PROCEDURE migrate_v21_p2()
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reservoir_info'
+                     AND COLUMN_NAME = 'guarantee_water_level') THEN
+        ALTER TABLE reservoir_info ADD COLUMN guarantee_water_level DECIMAL(8,2)
+            COMMENT '保证水位（二级高危阈值，可选）' AFTER warning_water_level;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hazard_record'
+                     AND COLUMN_NAME = 'source_type') THEN
+        ALTER TABLE hazard_record ADD COLUMN source_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL'
+            COMMENT '来源类型：MANUAL/WARNING/INSPECTION' AFTER void_time;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hazard_record'
+                     AND COLUMN_NAME = 'inspection_id') THEN
+        ALTER TABLE hazard_record ADD COLUMN inspection_id BIGINT
+            COMMENT '巡检异常转隐患的来源巡检ID' AFTER source_type;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hazard_record'
+                     AND INDEX_NAME = 'idx_hazard_inspection') THEN
+        ALTER TABLE hazard_record ADD INDEX idx_hazard_inspection (inspection_id);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warning_record'
+                     AND COLUMN_NAME = 'trigger_count') THEN
+        ALTER TABLE warning_record ADD COLUMN trigger_count INT NOT NULL DEFAULT 1
+            COMMENT '持续越限累计触发次数' AFTER process_decision;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warning_record'
+                     AND COLUMN_NAME = 'last_trigger_time') THEN
+        ALTER TABLE warning_record ADD COLUMN last_trigger_time DATETIME
+            COMMENT '最近一次持续越限触发时间' AFTER trigger_count;
+    END IF;
+END$$
+DELIMITER ;
+
+CALL migrate_v21_p2();
+DROP PROCEDURE IF EXISTS migrate_v21_p2;
+
+-- -------------------------------------------------------------------
 -- 执行结果核对
 -- -------------------------------------------------------------------
 SELECT '--- 表清单 ---' AS section;

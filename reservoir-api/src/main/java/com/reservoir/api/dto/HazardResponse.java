@@ -29,5 +29,8 @@ public record HazardResponse(
         LocalDateTime recheckTime,
         String recheckResult,
         Boolean recheckPassed,
-        String closeType) {
+        String closeType,
+        Integer version,
+        String sourceType,
+        Long inspectionId) {
 }

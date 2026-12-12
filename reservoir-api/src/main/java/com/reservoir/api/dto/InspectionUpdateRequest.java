@@ -28,5 +28,16 @@ public record InspectionUpdateRequest(
         String attachmentUrl,
         List<Long> attachmentIds,
         /** 检查项明细，整体替换旧明细；为 null 表示本次不改检查项 */
-        List<InspectionItemRequest> items) {
+        List<InspectionItemRequest> items,
+        /** 乐观锁版本；不传则按服务端最新版本处理（向后兼容） */
+        Integer version) {
+
+    /** 兼容未传版本的旧调用方 */
+    public InspectionUpdateRequest(Long reservoirId, LocalDateTime inspectionTime,
+                                   String inspectionContent, String inspectionResult, String status,
+                                   String attachmentUrl, List<Long> attachmentIds,
+                                   List<InspectionItemRequest> items) {
+        this(reservoirId, inspectionTime, inspectionContent, inspectionResult, status,
+                attachmentUrl, attachmentIds, items, null);
+    }
 }

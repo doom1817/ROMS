@@ -59,4 +59,6 @@ public class HazardPO {
     private String voidReason;
     private Long voidedBy;
     private LocalDateTime voidTime;
+    private String sourceType;
+    private Long inspectionId;
 }

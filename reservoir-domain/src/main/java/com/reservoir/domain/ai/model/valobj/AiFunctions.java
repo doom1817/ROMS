@@ -26,12 +26,19 @@ public final class AiFunctions {
     /** 隐患列表 */
     public static final String OPEN_HAZARDS = "get_open_hazards";
 
+    /** 近期巡检记录与异常统计（P2-2） */
+    public static final String RECENT_INSPECTIONS = "get_recent_inspections";
+
+    /** 设备运行状态与异常设备清单（P2-2） */
+    public static final String EQUIPMENT_STATUS = "get_equipment_status";
+
     /**
      * 全部函数按此顺序出现在 tools 声明里。顺序对应常见问法：
-     * "现在怎么样" → "最近数据" → "趋势如何" → "有什么预警" → "有什么隐患"。
+     * "现在怎么样" → "最近数据" → "趋势如何" → "有什么预警" → "有什么隐患" → "巡检情况" → "设备状态"。
      */
     public static final List<String> ALL = List.of(
-            RESERVOIR_OVERVIEW, RECENT_MONITOR_DATA, TREND_HINT, ACTIVE_WARNINGS, OPEN_HAZARDS);
+            RESERVOIR_OVERVIEW, RECENT_MONITOR_DATA, TREND_HINT, ACTIVE_WARNINGS,
+            OPEN_HAZARDS, RECENT_INSPECTIONS, EQUIPMENT_STATUS);
 
     /**
      * 只读白名单。这些函数不写库、不触发任何状态流转，

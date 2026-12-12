@@ -19,5 +19,6 @@ public record InspectionResponse(
         String attachmentUrl,
         LocalDateTime createTime,
         /** 检查项明细；列表接口也为空集合，只有详情与保存返回带明细 */
-        List<InspectionItemResponse> items) {
+        List<InspectionItemResponse> items,
+        Integer version) {
 }

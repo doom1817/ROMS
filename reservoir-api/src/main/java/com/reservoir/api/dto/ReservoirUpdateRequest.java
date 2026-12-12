@@ -28,5 +28,16 @@ public record ReservoirUpdateRequest(
         @DecimalMin(value = "0", message = "预警雨量不能为负数")
         BigDecimal warningRainfall,
         @Size(max = 500, message = "描述不能超过500字")
-        String description) {
+        String description,
+        @DecimalMin(value = "0", message = "保证水位不能为负数")
+        BigDecimal guaranteeWaterLevel) {
+
+    /** 兼容未传保证水位的旧调用方 */
+    public ReservoirUpdateRequest(String reservoirName, String location, String managementUnit,
+                                  BigDecimal designedCapacity, BigDecimal normalWaterLevel,
+                                  BigDecimal warningWaterLevel, BigDecimal warningRainfall,
+                                  String description) {
+        this(reservoirName, location, managementUnit, designedCapacity, normalWaterLevel,
+                warningWaterLevel, warningRainfall, description, null);
+    }
 }

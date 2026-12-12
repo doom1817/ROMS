@@ -2,7 +2,7 @@ package com.reservoir.apptest.service;
 
 import com.reservoir.api.dto.AiAnswerResponse;
 import com.reservoir.application.config.AiProperties;
-import com.reservoir.application.gateway.ChatCompletionGateway;
+import com.reservoir.domain.ai.adapter.gateway.ChatCompletionGateway;
 import com.reservoir.application.service.AiAppService;
 import com.reservoir.application.service.AiFunctionExecutor;
 import com.reservoir.domain.ai.adapter.repository.IAiReportRepository;

@@ -55,9 +55,15 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
     @Override
     public List<MonitorDataEntity> findForTrend(Long reservoirId, LocalDateTime startTime,
                                                 LocalDateTime endTime, int maxPoints) {
-        LambdaQueryWrapper<MonitorDataPO> w = timeScopeWrapper(reservoirId, startTime, endTime)
+        // 按时间倒序取窗口内最新的 maxPoints 条有效水位数据（领域层再按时间升序拟合）
+        LambdaQueryWrapper<MonitorDataPO> w = new LambdaQueryWrapper<MonitorDataPO>()
+                .eq(MonitorDataPO::getVoided, false)
+                .eq(MonitorDataPO::getReservoirId, reservoirId)
+                .ge(startTime != null, MonitorDataPO::getMonitorTime, startTime)
+                .le(endTime != null, MonitorDataPO::getMonitorTime, endTime)
                 .isNotNull(MonitorDataPO::getWaterLevel)
-                .orderByAsc(MonitorDataPO::getMonitorTime)
+                .orderByDesc(MonitorDataPO::getMonitorTime)
+                .orderByDesc(MonitorDataPO::getId)
                 .last("LIMIT " + Math.max(maxPoints, 1));
         return mapper.selectList(w).stream().map(this::toEntity).toList();
     }
@@ -143,6 +149,8 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         MonitorDataPO latest = mapper.selectOne(new LambdaQueryWrapper<MonitorDataPO>()
                 .select(MonitorDataPO::getMonitorTime)
                 .eq(MonitorDataPO::getReservoirId, reservoirId)
+                .eq(MonitorDataPO::getVoided, false)
+                .isNotNull(MonitorDataPO::getWaterLevel)
                 .orderByDesc(MonitorDataPO::getMonitorTime)
                 .last("LIMIT 1"));
         return latest == null ? Optional.empty() : Optional.ofNullable(latest.getMonitorTime());
@@ -197,6 +205,9 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         e.setCreateTime(p.getCreateTime());
         e.setVersion(p.getVersion() == null ? 0 : p.getVersion());
         e.setVoided(Boolean.TRUE.equals(p.getVoided()));
+        e.setVoidReason(p.getVoidReason());
+        e.setVoidedBy(p.getVoidedBy());
+        e.setVoidTime(p.getVoidTime());
         return e;
     }
 

@@ -1,6 +1,6 @@
 package com.reservoir.trigger.interceptor;
 
-import com.reservoir.infrastructure.token.TokenService;
+import com.reservoir.domain.user.adapter.repository.ITokenStore;
 import com.reservoir.trigger.handler.ResponseWriter;
 import com.reservoir.types.context.CurrentUser;
 import com.reservoir.types.context.LoginUser;
@@ -21,10 +21,10 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     public static final String ATTR_LOGIN_USER = "loginUser";
 
-    private final TokenService tokenService;
+    private final ITokenStore tokenStore;
 
-    public AuthInterceptor(TokenService tokenService) {
-        this.tokenService = tokenService;
+    public AuthInterceptor(ITokenStore tokenStore) {
+        this.tokenStore = tokenStore;
     }
 
     @Override
@@ -32,7 +32,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             throws IOException {
         String authorization = request.getHeader("Authorization");
         if (authorization != null && authorization.startsWith("Bearer ")) {
-            LoginUser user = tokenService.getUser(authorization.substring(7));
+            LoginUser user = tokenStore.getUser(authorization.substring(7));
             if (user != null) {
                 request.setAttribute(ATTR_LOGIN_USER, user);
                 CurrentUser.set(user);

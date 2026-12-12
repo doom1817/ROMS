@@ -12,6 +12,7 @@ public class ReservoirEntity {
     private BigDecimal designedCapacity;
     private BigDecimal normalWaterLevel;
     private BigDecimal warningWaterLevel;
+    private BigDecimal guaranteeWaterLevel;
     private BigDecimal warningRainfall;
     private String description;
     private LocalDateTime createTime;
@@ -35,6 +36,8 @@ public class ReservoirEntity {
     public void setNormalWaterLevel(BigDecimal normalWaterLevel) { this.normalWaterLevel = normalWaterLevel; }
     public BigDecimal getWarningWaterLevel() { return warningWaterLevel; }
     public void setWarningWaterLevel(BigDecimal warningWaterLevel) { this.warningWaterLevel = warningWaterLevel; }
+    public BigDecimal getGuaranteeWaterLevel() { return guaranteeWaterLevel; }
+    public void setGuaranteeWaterLevel(BigDecimal guaranteeWaterLevel) { this.guaranteeWaterLevel = guaranteeWaterLevel; }
     public BigDecimal getWarningRainfall() { return warningRainfall; }
     public void setWarningRainfall(BigDecimal warningRainfall) { this.warningRainfall = warningRainfall; }
     public String getDescription() { return description; }

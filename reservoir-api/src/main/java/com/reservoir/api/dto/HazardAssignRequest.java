@@ -7,5 +7,11 @@ import java.time.LocalDate;
 public record HazardAssignRequest(
         @NotNull(message = "责任人不能为空") Long assigneeId,
         @NotNull(message = "办理期限不能为空") LocalDate dueDate,
-        String priority) {
+        String priority,
+        Integer version) {
+
+    /** 兼容未传版本的旧调用方 */
+    public HazardAssignRequest(Long assigneeId, LocalDate dueDate, String priority) {
+        this(assigneeId, dueDate, priority, null);
+    }
 }

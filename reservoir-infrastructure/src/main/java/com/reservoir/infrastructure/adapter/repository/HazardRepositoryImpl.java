@@ -85,6 +85,47 @@ public class HazardRepositoryImpl implements IHazardRepository {
                         .or().eq(HazardPO::getHandlerId, userId)));
     }
 
+    @Override
+    public long countRelatedToUser(Long userId) {
+        // 不加 voided 过滤：外键约束对逻辑作废行依然生效，否则删用户仍会触发 500
+        return mapper.selectCount(new LambdaQueryWrapper<HazardPO>()
+                .and(q -> q.eq(HazardPO::getReporterId, userId)
+                        .or().eq(HazardPO::getHandlerId, userId)
+                        .or().eq(HazardPO::getAssigneeId, userId)
+                        .or().eq(HazardPO::getRecheckId, userId)));
+    }
+
+    @Override
+    public List<HazardEntity> findOpenPage(Long reservoirId, Long viewerId, boolean inspectorScope,
+                                           int offset, int size) {
+        Page<HazardPO> page = new Page<>(offset / Math.max(size, 1) + 1L, size);
+        page.setSearchCount(false);
+        return mapper.selectPage(page, openWrapper(reservoirId, viewerId, inspectorScope))
+                .getRecords().stream().map(this::toEntity).toList();
+    }
+
+    @Override
+    public long countOpen(Long reservoirId, Long viewerId, boolean inspectorScope) {
+        return mapper.selectCount(openWrapper(reservoirId, viewerId, inspectorScope));
+    }
+
+    /** 未闭环：排除作废与已处理终态，叠加 INSPECTOR 数据范围 */
+    private LambdaQueryWrapper<HazardPO> openWrapper(Long reservoirId, Long viewerId,
+                                                     boolean inspectorScope) {
+        LambdaQueryWrapper<HazardPO> w = new LambdaQueryWrapper<>();
+        w.eq(HazardPO::getVoided, false)
+                .ne(HazardPO::getProcessStatus, DictEnums.HazardProcessStatus.PROCESSED.getCode());
+        if (reservoirId != null) {
+            w.eq(HazardPO::getReservoirId, reservoirId);
+        }
+        if (inspectorScope && viewerId != null) {
+            w.and(q -> q.eq(HazardPO::getReporterId, viewerId)
+                    .or().eq(HazardPO::getAssigneeId, viewerId));
+        }
+        w.orderByDesc(HazardPO::getReportTime);
+        return w;
+    }
+
     private LambdaQueryWrapper<HazardPO> filterWrapper(Long reservoirId, String level, String status,
                                                        Long viewerId, boolean inspectorScope,
                                                        Long assigneeId, boolean overdueOnly) {
@@ -144,6 +185,8 @@ public class HazardRepositoryImpl implements IHazardRepository {
         e.setVoidReason(p.getVoidReason());
         e.setVoidedBy(p.getVoidedBy());
         e.setVoidTime(p.getVoidTime());
+        e.setSourceType(p.getSourceType() == null ? "MANUAL" : p.getSourceType());
+        e.setInspectionId(p.getInspectionId());
         return e;
     }
 
@@ -176,6 +219,8 @@ public class HazardRepositoryImpl implements IHazardRepository {
         p.setVoidReason(e.getVoidReason());
         p.setVoidedBy(e.getVoidedBy());
         p.setVoidTime(e.getVoidTime());
+        p.setSourceType(e.getSourceType() == null ? "MANUAL" : e.getSourceType());
+        p.setInspectionId(e.getInspectionId());
         return p;
     }
 }

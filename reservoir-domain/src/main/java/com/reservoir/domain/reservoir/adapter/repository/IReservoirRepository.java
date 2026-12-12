@@ -8,6 +8,7 @@ import java.util.List;
 public interface IReservoirRepository {
         Optional<ReservoirEntity> findById(Long id);
     List<ReservoirEntity> findAll();
+    long countAll();
     List<ReservoirEntity> findPage(String keyword, int offset, int size);
     long countPage(String keyword);
     ReservoirEntity save(ReservoirEntity entity);

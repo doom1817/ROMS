@@ -42,6 +42,8 @@ public class HazardEntity {
     private String voidReason;
     private Long voidedBy;
     private LocalDateTime voidTime;
+    private String sourceType;
+    private Long inspectionId;
 
     public HazardEntity(Long reservoirId, Long reporterId, String title,
                         String content, String level, String location) {
@@ -56,6 +58,7 @@ public class HazardEntity {
         this.reportTime = LocalDateTime.now();
         this.version = 0;
         this.voided = false;
+        this.sourceType = "MANUAL";
     }
 
     /**
@@ -203,4 +206,6 @@ public class HazardEntity {
     public String getVoidReason() { return voidReason; }
     public Long getVoidedBy() { return voidedBy; }
     public LocalDateTime getVoidTime() { return voidTime; }
+    public String getSourceType() { return sourceType; }
+    public Long getInspectionId() { return inspectionId; }
 }

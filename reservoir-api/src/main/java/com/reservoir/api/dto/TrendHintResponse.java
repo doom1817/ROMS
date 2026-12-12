@@ -30,5 +30,7 @@ public record TrendHintResponse(
         BigDecimal intervalUpper,
         BigDecimal warningWaterLevel,
         /** 预计多少小时后接近警戒水位 */
-        Integer leadHours) {
+        Integer leadHours,
+        /** 风险分级：HIGH_CONFIDENCE/GENERAL/WATCH/NONE；只有前两者落库 */
+        String riskLevel) {
 }

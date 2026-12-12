@@ -33,6 +33,8 @@ public class WarningEntity {
     private LocalDateTime voidTime;
     private Long hazardId;
     private String processDecision;
+    private Integer triggerCount;
+    private LocalDateTime lastTriggerTime;
 
     /** 创建一个未处理预警 */
     public WarningEntity(Long reservoirId, Long monitorDataId, String warningType,
@@ -49,6 +51,29 @@ public class WarningEntity {
         this.createTime = LocalDateTime.now();
         this.version = 0;
         this.voided = false;
+        this.triggerCount = 1;
+        this.lastTriggerTime = this.createTime;
+    }
+
+    /** 冷却窗口内持续越限折叠：保留原未处理预警，累加触发次数并刷新峰值/更高级别 */
+    public void mergeSustainedTrigger(BigDecimal latestValue, BigDecimal latestThreshold,
+                                      String latestLevel, String latestContent,
+                                      Long latestMonitorDataId, LocalDateTime triggerTime) {
+        this.triggerCount = (this.triggerCount == null ? 1 : this.triggerCount) + 1;
+        this.lastTriggerTime = triggerTime != null ? triggerTime : LocalDateTime.now();
+        this.monitorDataId = latestMonitorDataId;
+        if (latestValue != null && (this.warningValue == null
+                || latestValue.compareTo(this.warningValue) >= 0)) {
+            this.warningValue = latestValue;
+            this.warningThreshold = latestThreshold;
+            this.warningContent = latestContent;
+        }
+        // 若由“一般”升级为“严重”，同步抬升等级与文案
+        if ("严重".equals(latestLevel) && !"严重".equals(this.warningLevel)) {
+            this.warningLevel = latestLevel;
+            this.warningThreshold = latestThreshold;
+            this.warningContent = latestContent;
+        }
     }
 
     /** 处置：未处理 → 已处理，重复处理抛 409 */
@@ -97,4 +122,6 @@ public class WarningEntity {
     public LocalDateTime getVoidTime() { return voidTime; }
     public Long getHazardId() { return hazardId; }
     public String getProcessDecision() { return processDecision; }
+    public Integer getTriggerCount() { return triggerCount; }
+    public LocalDateTime getLastTriggerTime() { return lastTriggerTime; }
 }

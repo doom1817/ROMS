@@ -50,7 +50,7 @@ class AiServiceImplTest {
     @Mock
     com.reservoir.application.service.TrendAppService trendAppService;
     @Mock
-    com.reservoir.application.gateway.ChatCompletionGateway gateway;
+    com.reservoir.domain.ai.adapter.gateway.ChatCompletionGateway gateway;
 
     private AiProperties properties;
     private AiAppService service;

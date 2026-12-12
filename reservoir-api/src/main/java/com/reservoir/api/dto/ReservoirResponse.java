@@ -16,6 +16,7 @@ public record ReservoirResponse(
         BigDecimal designedCapacity,
         BigDecimal normalWaterLevel,
         BigDecimal warningWaterLevel,
+        BigDecimal guaranteeWaterLevel,
         BigDecimal warningRainfall,
         String description,
         LocalDateTime createTime,

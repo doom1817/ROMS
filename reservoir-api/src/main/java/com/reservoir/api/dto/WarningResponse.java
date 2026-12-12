@@ -21,5 +21,8 @@ public record WarningResponse(
         LocalDateTime createTime,
         LocalDateTime processTime,
         Long hazardId,
-        String processDecision) {
+        String processDecision,
+        Integer version,
+        Integer triggerCount,
+        LocalDateTime lastTriggerTime) {
 }

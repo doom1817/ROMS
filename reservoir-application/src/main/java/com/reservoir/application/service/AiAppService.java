@@ -7,12 +7,16 @@ import com.reservoir.api.dto.AiAnswerResponse;
 import com.reservoir.domain.ai.adapter.repository.IAiReportRepository;
 import com.reservoir.domain.ai.model.entity.AiReportEntity;
 import com.reservoir.domain.ai.model.valobj.AiFunctions;
-import com.reservoir.application.gateway.ChatCompletionGateway;
+import com.reservoir.domain.ai.adapter.gateway.ChatCompletionGateway;
 import com.reservoir.domain.ai.service.AnswerGrounding;
+import com.reservoir.domain.equipment.adapter.repository.IEquipmentRepository;
+import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
 import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
 import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
 import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
 import com.reservoir.domain.monitor.model.entity.WarningEntity;
+import com.reservoir.domain.monitor.model.valobj.TrendHintVO;
 import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
 import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
 import com.reservoir.types.annotations.OperationLog;
@@ -23,11 +27,14 @@ import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -68,10 +75,15 @@ public class AiAppService {
     private final IWarningRepository warningRepository;
     private final AiFunctionExecutor executor;
     private final ChatCompletionGateway gateway;
+    private final IHazardRepository hazardRepository;
+    private final IInspectionRepository inspectionRepository;
+    private final IEquipmentRepository equipmentRepository;
+    private final TrendAppService trendAppService;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+    /** 保留七参构造，兼容既有单元测试 */
     public AiAppService(com.reservoir.application.config.AiProperties properties,
                         IAiReportRepository reportRepository,
                         IReservoirRepository reservoirRepository,
@@ -79,6 +91,22 @@ public class AiAppService {
                         IWarningRepository warningRepository,
                         AiFunctionExecutor executor,
                         ChatCompletionGateway gateway) {
+        this(properties, reportRepository, reservoirRepository, monitorRepository, warningRepository,
+                executor, gateway, null, null, null, null);
+    }
+
+    @Autowired
+    public AiAppService(com.reservoir.application.config.AiProperties properties,
+                        IAiReportRepository reportRepository,
+                        IReservoirRepository reservoirRepository,
+                        IMonitorDataRepository monitorRepository,
+                        IWarningRepository warningRepository,
+                        AiFunctionExecutor executor,
+                        ChatCompletionGateway gateway,
+                        IHazardRepository hazardRepository,
+                        IInspectionRepository inspectionRepository,
+                        IEquipmentRepository equipmentRepository,
+                        TrendAppService trendAppService) {
         this.properties = properties;
         this.reportRepository = reportRepository;
         this.reservoirRepository = reservoirRepository;
@@ -86,6 +114,10 @@ public class AiAppService {
         this.warningRepository = warningRepository;
         this.executor = executor;
         this.gateway = gateway;
+        this.hazardRepository = hazardRepository;
+        this.inspectionRepository = inspectionRepository;
+        this.equipmentRepository = equipmentRepository;
+        this.trendAppService = trendAppService;
     }
 
     public AiReportEntity generate(Long reservoirId, String reportType, Long userId) {
@@ -93,18 +125,14 @@ public class AiAppService {
         if (!REPORT_TYPES.contains(reportType)) {
             throw new BusinessException(400, "报告类型只允许：日报、周报、月报");
         }
-        List<MonitorDataEntity> monitors = monitorRepository.findPage(reservoirId, null, null, 0, 10);
-        List<WarningEntity> warnings = warningRepository.findPage(
-                reservoirId, null, null, null, null, 0, 5);
+        ReportSnapshot snapshot = buildReportSnapshot(reservoir, reportType);
 
-        String prompt = "请根据以下水库运行数据生成一份简洁的" + reportType
-                + "运行分析报告，包含运行概况、风险提示和管理建议："
-                + "水库=" + reservoir.getReservoirName()
-                + "，最近监测数据=" + describeMonitors(monitors)
-                + "，最近预警=" + describeWarnings(warnings);
+        String prompt = "请根据以下水库真实周期运行快照，生成一份严谨、简洁的" + reportType
+                + "运行分析报告（分“运行概况”“风险提示”“管理建议”三节，只能引用提供的数据，不要编造数值）：\n"
+                + snapshot.toPromptText();
         String content = callModel(prompt);
         if (!StringUtils.hasText(content)) {
-            content = localReport(monitors, warnings);
+            content = localReport(snapshot);
         }
         AiReportEntity report = new AiReportEntity();
         report.setReservoirId(reservoirId);
@@ -215,24 +243,196 @@ public class AiAppService {
         return new PageResult<>(records, total, current, size);
     }
 
-    private String localReport(List<MonitorDataEntity> monitors, List<WarningEntity> warnings) {
-        return "运行概况：系统已采集最近 " + monitors.size() + " 条监测数据。\n"
-                + "风险提示：当前共有 " + warnings.size() + " 条预警记录，请及时核查未处理预警。\n"
-                + "管理建议：持续关注水位、雨量变化，按计划完成巡检并记录处置结果。";
+    private ReportSnapshot buildReportSnapshot(ReservoirEntity reservoir, String reportType) {
+        LocalDateTime windowEnd = LocalDateTime.now();
+        int lookbackDays = switch (reportType) {
+            case "日报" -> 1;
+            case "周报" -> 7;
+            default -> 30;
+        };
+        LocalDateTime windowStart = windowEnd.minusDays(lookbackDays);
+        Long reservoirId = reservoir.getId();
+
+        List<MonitorDataEntity> monitors = monitorRepository.findPage(reservoirId, windowStart, windowEnd, 0, 200);
+        BigDecimal maxWl = null;
+        BigDecimal minWl = null;
+        BigDecimal sumWl = BigDecimal.ZERO;
+        int wlCount = 0;
+        BigDecimal totalRainfall = BigDecimal.ZERO;
+        int rainCount = 0;
+        for (MonitorDataEntity m : monitors) {
+            if (m.getWaterLevel() != null) {
+                BigDecimal wl = m.getWaterLevel();
+                maxWl = maxWl == null || wl.compareTo(maxWl) > 0 ? wl : maxWl;
+                minWl = minWl == null || wl.compareTo(minWl) < 0 ? wl : minWl;
+                sumWl = sumWl.add(wl);
+                wlCount++;
+            }
+            if (m.getRainfall() != null) {
+                totalRainfall = totalRainfall.add(m.getRainfall());
+                rainCount++;
+            }
+        }
+        BigDecimal avgWl = wlCount == 0 ? null
+                : sumWl.divide(BigDecimal.valueOf(wlCount), 2, RoundingMode.HALF_UP);
+
+        List<WarningEntity> periodWarnings = warningRepository.findPage(
+                reservoirId, null, null, windowStart, windowEnd, 0, 50);
+        long periodWarningCount = warningRepository.countPage(reservoirId, null, null, windowStart, windowEnd);
+        if (periodWarningCount == 0 && !periodWarnings.isEmpty()) {
+            periodWarningCount = periodWarnings.size();
+        }
+        long unprocessedWarningCount = warningRepository.countPage(
+                reservoirId, DictEnums.WarningProcessStatus.UNPROCESSED.getCode(), null, null, null);
+        long transferredWarningCount = periodWarnings.stream()
+                .filter(w -> DictEnums.WarningProcessDecision.TRANSFER.getCode().equals(w.getProcessDecision()))
+                .count();
+
+        long openHazardCount = hazardRepository == null ? 0L
+                : hazardRepository.countOpen(reservoirId, null, false);
+        long overdueHazardCount = hazardRepository == null ? 0L
+                : hazardRepository.countPage(reservoirId, null, null, null, false, null, true);
+        long closedHazardCount = hazardRepository == null ? 0L
+                : hazardRepository.countPage(reservoirId, null,
+                DictEnums.HazardProcessStatus.PROCESSED.getCode(), null, false, null, false);
+
+        long periodInspectionCount = inspectionRepository == null ? 0L
+                : inspectionRepository.countPage(reservoirId, null, null, windowStart, windowEnd);
+        long abnormalInspectionCount = inspectionRepository == null ? 0L
+                : inspectionRepository.countPage(reservoirId, null,
+                DictEnums.InspectionStatus.ABNORMAL.getCode(), windowStart, windowEnd);
+
+        long equipmentTotal = equipmentRepository == null ? 0L
+                : equipmentRepository.countPage(reservoirId, null, null);
+        long faultEquipmentCount = equipmentRepository == null ? 0L
+                : equipmentRepository.countPage(reservoirId, null, DictEnums.EquipmentStatus.FAULT.getCode());
+        long maintainingEquipmentCount = equipmentRepository == null ? 0L
+                : equipmentRepository.countPage(reservoirId, null, DictEnums.EquipmentStatus.MAINTAINING.getCode());
+
+        String trendSummary = "暂未评估";
+        if (trendAppService != null) {
+            try {
+                TrendHintVO hint = trendAppService.estimate(reservoirId, null, null);
+                if (hint != null) {
+                    if (hint.estimable()) {
+                        trendSummary = "呈上涨趋势（+" + hint.slope() + " m/h），预计 6 小时外推水位 "
+                                + hint.forecastWaterLevel() + " m（风险分级：" + hint.riskLevel() + "）";
+                    } else {
+                        trendSummary = hint.reasonText() == null ? "当前无明显上涨风险" : hint.reasonText();
+                    }
+                }
+            } catch (Exception ignored) {
+                trendSummary = "暂不可估计";
+            }
+        }
+
+        return new ReportSnapshot(
+                reservoir.getReservoirName(), reportType, lookbackDays, windowStart, windowEnd,
+                reservoir.getWarningWaterLevel(), reservoir.getGuaranteeWaterLevel(),
+                monitors.size(), maxWl, minWl, avgWl, rainCount == 0 ? null : totalRainfall,
+                periodWarningCount, unprocessedWarningCount, transferredWarningCount,
+                openHazardCount, overdueHazardCount, closedHazardCount,
+                periodInspectionCount, abnormalInspectionCount,
+                equipmentTotal, faultEquipmentCount, maintainingEquipmentCount,
+                trendSummary, periodWarnings);
     }
 
-    private String describeMonitors(List<MonitorDataEntity> monitors) {
-        return monitors.stream()
-                .map(m -> "(" + m.getMonitorTime() + " 水位=" + m.getWaterLevel()
-                        + " 雨量=" + m.getRainfall() + ")")
-                .collect(Collectors.joining("; ", "[", "]"));
+    private String localReport(ReportSnapshot s) {
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        StringBuilder sb = new StringBuilder();
+        sb.append("运行概况：").append(s.reservoirName()).append("近 ").append(s.lookbackDays()).append(" 天（")
+                .append(fmt.format(s.windowStart())).append(" ~ ").append(fmt.format(s.windowEnd()))
+                .append("）共采集监测数据 ").append(s.monitorCount()).append(" 条");
+        if (s.maxWaterLevel() != null) {
+            sb.append("，最高水位 ").append(s.maxWaterLevel()).append(" m，最低 ")
+                    .append(s.minWaterLevel()).append(" m，平均 ").append(s.avgWaterLevel()).append(" m");
+        }
+        if (s.totalRainfall() != null) {
+            sb.append("，累计雨量 ").append(s.totalRainfall()).append(" mm");
+        }
+        sb.append("；期内巡检 ").append(s.periodInspectionCount()).append(" 次（异常 ")
+                .append(s.abnormalInspectionCount()).append(" 次）；在账设备 ").append(s.equipmentTotal())
+                .append(" 台（故障 ").append(s.faultEquipmentCount()).append(" 台，维修中 ")
+                .append(s.maintainingEquipmentCount()).append(" 台）。\n");
+
+        sb.append("风险提示：期内新增预警 ").append(s.periodWarningCount()).append(" 条（其中转隐患 ")
+                .append(s.transferredWarningCount()).append(" 条），当前未处理预警 ")
+                .append(s.unprocessedWarningCount()).append(" 条；当前未闭环隐患 ")
+                .append(s.openHazardCount()).append(" 条（逾期 ").append(s.overdueHazardCount())
+                .append(" 条，累计已闭环 ").append(s.closedHazardCount()).append(" 条）；水位趋势：")
+                .append(s.trendSummary()).append("。\n");
+
+        sb.append("管理建议：");
+        if (s.unprocessedWarningCount() > 0 || s.overdueHazardCount() > 0) {
+            sb.append("优先核查未处理预警并督办逾期隐患，确保风险闭环；");
+        }
+        if (s.faultEquipmentCount() > 0) {
+            sb.append("尽快安排故障设备检修并登记维修记录；");
+        }
+        sb.append("持续跟踪水位与雨量变化，按计划落实日常巡检（本报告由系统本地统计生成，仅供参考）。");
+        return sb.toString();
     }
 
-    private String describeWarnings(List<WarningEntity> warnings) {
-        return warnings.stream()
-                .map(w -> "(" + w.getWarningType() + " " + w.getWarningLevel()
-                        + " " + w.getProcessStatus() + ")")
-                .collect(Collectors.joining("; ", "[", "]"));
+    private record ReportSnapshot(
+            String reservoirName,
+            String reportType,
+            int lookbackDays,
+            LocalDateTime windowStart,
+            LocalDateTime windowEnd,
+            BigDecimal warningWaterLevel,
+            BigDecimal guaranteeWaterLevel,
+            int monitorCount,
+            BigDecimal maxWaterLevel,
+            BigDecimal minWaterLevel,
+            BigDecimal avgWaterLevel,
+            BigDecimal totalRainfall,
+            long periodWarningCount,
+            long unprocessedWarningCount,
+            long transferredWarningCount,
+            long openHazardCount,
+            long overdueHazardCount,
+            long closedHazardCount,
+            long periodInspectionCount,
+            long abnormalInspectionCount,
+            long equipmentTotal,
+            long faultEquipmentCount,
+            long maintainingEquipmentCount,
+            String trendSummary,
+            List<WarningEntity> recentWarnings) {
+
+        String toPromptText() {
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+            StringBuilder sb = new StringBuilder();
+            sb.append("水库：").append(reservoirName)
+                    .append("，报告周期：").append(reportType).append("（近").append(lookbackDays).append("天，")
+                    .append(fmt.format(windowStart)).append(" ~ ").append(fmt.format(windowEnd)).append("）\n");
+            sb.append("阈值配置：警戒水位=").append(warningWaterLevel == null ? "未配置" : warningWaterLevel + "m")
+                    .append("，保证水位=").append(guaranteeWaterLevel == null ? "未配置" : guaranteeWaterLevel + "m").append("\n");
+            sb.append("监测聚合：样本数=").append(monitorCount)
+                    .append("，最高水位=").append(maxWaterLevel == null ? "无" : maxWaterLevel + "m")
+                    .append("，最低水位=").append(minWaterLevel == null ? "无" : minWaterLevel + "m")
+                    .append("，平均水位=").append(avgWaterLevel == null ? "无" : avgWaterLevel + "m")
+                    .append("，累计雨量=").append(totalRainfall == null ? "无" : totalRainfall + "mm").append("\n");
+            sb.append("水位趋势：").append(trendSummary).append("\n");
+            sb.append("预警情况：期内新增=").append(periodWarningCount)
+                    .append("，转隐患=").append(transferredWarningCount)
+                    .append("，当前未处理=").append(unprocessedWarningCount).append("\n");
+            sb.append("隐患情况：当前未闭环=").append(openHazardCount)
+                    .append("，逾期=").append(overdueHazardCount)
+                    .append("，已闭环=").append(closedHazardCount).append("\n");
+            sb.append("巡检与设备：期内巡检=").append(periodInspectionCount)
+                    .append("（异常=").append(abnormalInspectionCount)
+                    .append("），设备总数=").append(equipmentTotal)
+                    .append("（故障=").append(faultEquipmentCount)
+                    .append("，维修中=").append(maintainingEquipmentCount).append("）");
+            if (!recentWarnings.isEmpty()) {
+                sb.append("\n期内代表性预警：").append(recentWarnings.stream().limit(5)
+                        .map(w -> "(" + w.getWarningType() + " " + w.getWarningLevel()
+                                + " " + w.getProcessStatus() + ")")
+                        .collect(Collectors.joining("; ")));
+            }
+            return sb.toString();
+        }
     }
 
     /** 报告生成用的单轮调用：不带 tools，失败返回 null 由上层降级 */
@@ -269,7 +469,11 @@ public class AiAppService {
                 tool(AiFunctions.ACTIVE_WARNINGS, "查询当前未处理的预警",
                         Map.of("limit", prop("integer", "返回条数，1-20，默认10"))),
                 tool(AiFunctions.OPEN_HAZARDS, "查询当前未闭环的隐患",
-                        Map.of("limit", prop("integer", "返回条数，1-20，默认10"))));
+                        Map.of("limit", prop("integer", "返回条数，1-20，默认10"))),
+                tool(AiFunctions.RECENT_INSPECTIONS, "查询近期巡检记录与状态统计",
+                        Map.of("limit", prop("integer", "返回条数，1-20，默认10"))),
+                tool(AiFunctions.EQUIPMENT_STATUS, "查询当前水库设备运行状态与故障/维修分布",
+                        Map.of("limit", prop("integer", "返回条数，1-20，默认20"))));
         return Map.of("tools", definitions);
     }
 

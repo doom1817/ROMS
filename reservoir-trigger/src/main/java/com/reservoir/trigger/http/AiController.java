@@ -43,11 +43,12 @@ public class AiController {
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
     @Operation(summary = "生成运行分析报告", description = "需要 ADMIN 或 MANAGER 角色；报告类型：日报/周报/月报。基于最近监测数据与预警记录调用大模型生成，未配置 Key、超时或调用异常时降级为本地基础报告；生成人取当前登录用户")
     @PostMapping("/reports")
-    public ApiResponse<AiReportEntity> generate(
+    public ApiResponse<AiReportResponse> generate(
             @RequestParam @NotNull(message = "水库不能为空") Long reservoirId,
             @RequestParam(defaultValue = "日报") String reportType,
             @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
-        return ApiResponse.success(service.generate(reservoirId, reportType, user.id()));
+        return ApiResponse.success(
+                ApiAssemblers.toAiReportResponse(service.generate(reservoirId, reportType, user.id())));
     }
 
     @Operation(summary = "运行报告分页查询", description = "按生成时间倒序，支持水库过滤（水库必须存在）")

@@ -89,6 +89,7 @@ public class MonitorDataAppService {
         if (existing.isVoided()) {
             throw new BusinessException(409, "监测数据已作废，不可修改");
         }
+        VersionGuard.check(existing.getVersion(), request.version());
         ReservoirEntity reservoir = requireReservoir(request.reservoirId());
         requireAnyMonitorValue(request.waterLevel(), request.rainfall(), request.storageCapacity());
 

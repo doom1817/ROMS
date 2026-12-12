@@ -7,11 +7,12 @@ import com.reservoir.api.dto.UserUpdateRequest;
 import com.reservoir.domain.ai.adapter.repository.IAiReportRepository;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
+import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
 import com.reservoir.domain.user.adapter.repository.IRoleRepository;
+import com.reservoir.domain.user.adapter.repository.ITokenStore;
 import com.reservoir.domain.user.adapter.repository.IUserRepository;
 import com.reservoir.domain.user.model.entity.SysRoleEntity;
 import com.reservoir.domain.user.model.entity.SysUserEntity;
-import com.reservoir.infrastructure.token.TokenService;
 import com.reservoir.types.common.RoleCodes;
 import com.reservoir.types.context.LoginUser;
 import com.reservoir.types.context.OperationLogContext;
@@ -50,23 +51,26 @@ public class UserAppService {
     private final IRoleRepository roleRepository;
     private final IInspectionRepository inspectionRepository;
     private final IHazardRepository hazardRepository;
+    private final IWarningRepository warningRepository;
     private final IAiReportRepository aiReportRepository;
-    private final TokenService tokenService;
+    private final ITokenStore tokenStore;
     private final PasswordEncoder passwordEncoder;
 
     public UserAppService(IUserRepository userRepository,
                           IRoleRepository roleRepository,
                           IInspectionRepository inspectionRepository,
                           IHazardRepository hazardRepository,
+                          IWarningRepository warningRepository,
                           IAiReportRepository aiReportRepository,
-                          TokenService tokenService,
+                          ITokenStore tokenStore,
                           PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.inspectionRepository = inspectionRepository;
         this.hazardRepository = hazardRepository;
+        this.warningRepository = warningRepository;
         this.aiReportRepository = aiReportRepository;
-        this.tokenService = tokenService;
+        this.tokenStore = tokenStore;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -78,7 +82,7 @@ public class UserAppService {
         }
         upgradeLegacyHashIfNeeded(user, password);
         String roleCode = roleCodeOf(user.getRoleId());
-        String token = tokenService.createToken(
+        String token = tokenStore.createToken(
                 new LoginUser(user.getId(), user.getUsername(), user.getRealName(), roleCode));
         Map<String, Object> userInfo = new LinkedHashMap<>();
         userInfo.put("id", user.getId());
@@ -89,6 +93,19 @@ public class UserAppService {
         result.put("token", token);
         result.put("user", userInfo);
         return result;
+    }
+
+    /** 记录账号登录审计（仅在密码校验通过后由认证入口调用，绝不记录密码与 Token） */
+    @OperationLog(module = "认证", action = "登录", targetType = "SYS_USER", targetIdSpel = "#user.id()")
+    public void recordLogin(LoginUser user) {
+        OperationLogContext.append("账号 " + user.username() + " 登录系统");
+    }
+
+    /** 退出登录并记录审计 */
+    @OperationLog(module = "认证", action = "登出", targetType = "SYS_USER", targetIdSpel = "#user.id()")
+    public void logout(String token, LoginUser user) {
+        tokenStore.remove(token);
+        OperationLogContext.append("账号 " + user.username() + " 退出登录");
     }
 
     public List<UserResponse> list() {
@@ -139,13 +156,19 @@ public class UserAppService {
                 && (request.status() == 0 || !RoleCodes.ADMIN.equals(roleCodeOf(request.roleId())))) {
             ensureNotLastEnabledAdmin(id);
         }
+        Long beforeRoleId = user.getRoleId();
+        boolean roleChanged = !java.util.Objects.equals(beforeRoleId, request.roleId());
+        boolean statusChangedToDisabled = request.status() == 0;
         user.setRealName(request.realName());
         user.setPhone(request.phone());
         user.setRoleId(request.roleId());
         user.setStatus(request.status());
         userRepository.save(user);
-        if (request.status() == 0) {
-            tokenService.removeByUserId(id);
+        // 停用或角色变更都必须撤销旧 Token：缓存的 LoginUser 携带旧 roleCode，
+        // 不撤销会在 24 小时有效期内继续越权调用管理接口。
+        if (statusChangedToDisabled || roleChanged) {
+            tokenStore.removeByUserId(id);
+            OperationLogContext.append(roleChanged ? "角色变更，强制下线" : "账号停用，强制下线");
         }
         OperationLogContext.append("更新账号 " + user.getUsername() + "，状态 " + request.status());
         return detail(id);
@@ -157,7 +180,7 @@ public class UserAppService {
         SysUserEntity user = requireUser(id);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
-        tokenService.removeByUserId(id);
+        tokenStore.removeByUserId(id);
         OperationLogContext.append("重置账号 " + user.getUsername() + " 的登录凭据，强制下线");
     }
 
@@ -171,13 +194,16 @@ public class UserAppService {
         if (RoleCodes.ADMIN.equals(roleCodeOf(user.getRoleId())) && user.getStatus() == 1) {
             ensureNotLastEnabledAdmin(id);
         }
+        // 覆盖全部指向 sys_user(id) 的外键：巡检人、隐患四角色、预警处理人、报告生成人。
+        // 隐患统计须包含作废行——外键对作废记录仍生效，漏检会触发数据库 500。
         if (inspectionRepository.countByInspectorId(id) > 0
-                || hazardRepository.countByReporterOrHandler(id) > 0
+                || hazardRepository.countRelatedToUser(id) > 0
+                || warningRepository.countByHandlerId(id) > 0
                 || aiReportRepository.countByGeneratedBy(id) > 0) {
-            throw new BusinessException(409, "该用户存在关联的巡检、隐患或报告数据，不能删除");
+            throw new BusinessException(409, "该用户存在关联的巡检、隐患、预警或报告数据，不能删除");
         }
         userRepository.deleteById(id);
-        tokenService.removeByUserId(id);
+        tokenStore.removeByUserId(id);
         OperationLogContext.append("删除账号 " + user.getUsername() + "（#" + id + "）");
     }
 

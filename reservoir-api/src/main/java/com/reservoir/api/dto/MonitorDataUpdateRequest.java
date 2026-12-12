@@ -27,5 +27,14 @@ public record MonitorDataUpdateRequest(
         @DecimalMin(value = "0", message = "库容不能为负数")
         BigDecimal storageCapacity,
         @Size(max = 200, message = "备注不能超过200字")
-        String remark) {
+        String remark,
+        /** 乐观锁版本；不传则按服务端最新版本处理（向后兼容） */
+        Integer version) {
+
+    /** 兼容未传版本的旧调用方 */
+    public MonitorDataUpdateRequest(Long reservoirId, String dataSource, LocalDateTime monitorTime,
+                                    BigDecimal waterLevel, BigDecimal rainfall,
+                                    BigDecimal storageCapacity, String remark) {
+        this(reservoirId, dataSource, monitorTime, waterLevel, rainfall, storageCapacity, remark, null);
+    }
 }

@@ -2,9 +2,12 @@ package com.reservoir.application.service;
 
 import com.reservoir.api.dto.InspectionCreateRequest;
 import com.reservoir.api.dto.InspectionItemRequest;
+import com.reservoir.api.dto.InspectionTransferHazardRequest;
 import com.reservoir.api.dto.InspectionUpdateRequest;
 import com.reservoir.api.dto.VoidRequest;
+import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
+import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.inspection.model.entity.InspectionEntity;
 import com.reservoir.domain.inspection.model.entity.InspectionItemEntity;
 import com.reservoir.domain.inspection.model.valobj.InspectionItems;
@@ -16,6 +19,7 @@ import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
 import com.reservoir.types.annotations.OperationLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,16 +46,31 @@ public class InspectionAppService {
             DictEnums.InspectionStatus.ABNORMAL.getCode(),
             DictEnums.InspectionStatus.UNCHECKED.getCode());
 
+    private static final Set<String> ALLOWED_HAZARD_LEVELS = Set.of(
+            DictEnums.HazardLevel.GENERAL.getCode(),
+            DictEnums.HazardLevel.MAJOR.getCode(),
+            DictEnums.HazardLevel.CRITICAL.getCode());
+
     private final IInspectionRepository inspectionRepository;
     private final IReservoirRepository reservoirRepository;
     private final FileAppService fileAppService;
+    private final IHazardRepository hazardRepository;
 
     public InspectionAppService(IInspectionRepository inspectionRepository,
                                 IReservoirRepository reservoirRepository,
                                 FileAppService fileAppService) {
+        this(inspectionRepository, reservoirRepository, fileAppService, null);
+    }
+
+    @Autowired
+    public InspectionAppService(IInspectionRepository inspectionRepository,
+                                IReservoirRepository reservoirRepository,
+                                FileAppService fileAppService,
+                                IHazardRepository hazardRepository) {
         this.inspectionRepository = inspectionRepository;
         this.reservoirRepository = reservoirRepository;
         this.fileAppService = fileAppService;
+        this.hazardRepository = hazardRepository;
     }
 
     public PageResult<InspectionEntity> page(Long reservoirId, Long inspectorId, String status,
@@ -119,6 +138,7 @@ public class InspectionAppService {
         if (existing.isVoided()) {
             throw new BusinessException(409, "巡检记录已作废，不可修改");
         }
+        VersionGuard.check(existing.getVersion(), request.version());
         requireReservoir(request.reservoirId());
         validateStatus(request.status());
 
@@ -184,6 +204,108 @@ public class InspectionAppService {
         inspectionRepository.save(record);
         OperationLogContext.record("状态", null, "已作废");
         OperationLogContext.record("作废原因", null, request.reason());
+    }
+
+    /**
+     * P2-1 巡检异常转隐患：仅异常且未作废的巡检记录允许转隐患，自动带出异常检查项的部位与说明，
+     * 并记录 sourceType=INSPECTION 与 inspectionId 形成溯源闭环。
+     */
+    @Transactional
+    @OperationLog(module = "巡检", action = "转隐患", targetType = "INSPECTION", targetIdParam = "id")
+    public HazardEntity transferToHazard(Long id, InspectionTransferHazardRequest request, LoginUser operator) {
+        InspectionEntity record = requireVisibleInspection(id, operator);
+        if (record.isVoided()) {
+            throw new BusinessException(409, "巡检记录已作废，不可转隐患");
+        }
+        if (!DictEnums.InspectionStatus.ABNORMAL.getCode().equals(record.getStatus())) {
+            throw new BusinessException(400, "只有异常状态的巡检记录可以转报隐患");
+        }
+        String level = request == null || request.hazardLevel() == null || request.hazardLevel().isBlank()
+                ? DictEnums.HazardLevel.GENERAL.getCode() : request.hazardLevel().trim();
+        if (!ALLOWED_HAZARD_LEVELS.contains(level)) {
+            throw new BusinessException(400, "隐患等级只允许：一般、较大、重大");
+        }
+
+        List<InspectionItemEntity> abnormalItems = inspectionRepository.findItems(id).stream()
+                .filter(i -> DictEnums.InspectionStatus.ABNORMAL.getCode().equals(i.getResult()))
+                .toList();
+
+        String title = request != null && request.hazardTitle() != null && !request.hazardTitle().isBlank()
+                ? request.hazardTitle().trim()
+                : buildDefaultHazardTitle(id, abnormalItems);
+        String location = request != null && request.location() != null && !request.location().isBlank()
+                ? request.location().trim()
+                : buildDefaultHazardLocation(abnormalItems);
+        String content = request != null && request.hazardContent() != null && !request.hazardContent().isBlank()
+                ? request.hazardContent().trim()
+                : buildDefaultHazardContent(record, abnormalItems);
+
+        HazardEntity hazard = new HazardEntity(
+                record.getReservoirId(),
+                operator.id(),
+                truncate(title, 100),
+                truncate(content, 500),
+                level,
+                truncate(location, 200));
+        hazard.setSourceType("INSPECTION");
+        hazard.setInspectionId(record.getId());
+        HazardEntity saved = hazardRepository.save(hazard);
+        OperationLogContext.append("由异常巡检 #" + id + " 转出隐患 #" + saved.getId() + "（" + saved.getHazardTitle() + "）");
+        return saved;
+    }
+
+    private String buildDefaultHazardTitle(Long inspectionId, List<InspectionItemEntity> abnormalItems) {
+        if (!abnormalItems.isEmpty()) {
+            String types = abnormalItems.stream()
+                    .map(InspectionItemEntity::getItemType)
+                    .distinct()
+                    .reduce((a, b) -> a + "、" + b)
+                    .orElse("巡检项");
+            return "巡检异常转隐患：" + types + "（巡检 #" + inspectionId + "）";
+        }
+        return "巡检异常转隐患（巡检 #" + inspectionId + "）";
+    }
+
+    private String buildDefaultHazardLocation(List<InspectionItemEntity> abnormalItems) {
+        String loc = abnormalItems.stream()
+                .map(InspectionItemEntity::getLocation)
+                .filter(s -> s != null && !s.isBlank())
+                .distinct()
+                .reduce((a, b) -> a + "；" + b)
+                .orElse(null);
+        return loc;
+    }
+
+    private String buildDefaultHazardContent(InspectionEntity record, List<InspectionItemEntity> abnormalItems) {
+        StringBuilder sb = new StringBuilder();
+        if (!abnormalItems.isEmpty()) {
+            for (InspectionItemEntity item : abnormalItems) {
+                if (sb.length() > 0) {
+                    sb.append("；");
+                }
+                sb.append(item.getItemType());
+                if (item.getLocation() != null && !item.getLocation().isBlank()) {
+                    sb.append("（").append(item.getLocation()).append("）");
+                }
+                if (item.getDescription() != null && !item.getDescription().isBlank()) {
+                    sb.append("：").append(item.getDescription());
+                }
+            }
+        }
+        if (record.getInspectionResult() != null && !record.getInspectionResult().isBlank()) {
+            if (sb.length() > 0) {
+                sb.append("。巡检结论：");
+            }
+            sb.append(record.getInspectionResult());
+        }
+        return sb.length() == 0 ? record.getInspectionContent() : sb.toString();
+    }
+
+    private String truncate(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) {
+            return text;
+        }
+        return text.substring(0, maxLen);
     }
 
     /**

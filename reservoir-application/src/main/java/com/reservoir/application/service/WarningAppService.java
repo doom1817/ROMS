@@ -16,6 +16,7 @@ import com.reservoir.types.context.OperationLogContext;
 import com.reservoir.types.enums.DictEnums;
 import com.reservoir.types.exception.BusinessException;
 import com.reservoir.types.annotations.OperationLog;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +47,10 @@ public class WarningAppService {
     private final TrendAppService trendAppService;
     private final IHazardRepository hazardRepository;
 
+    /** 持续越限防刷屏冷却窗口（小时）：窗口内同水库同类型未处理预警合并累计，0 表示关闭折叠 */
+    @Value("${reservoir.warning.cooldown-hours:6}")
+    private int cooldownHours = 6;
+
     public WarningAppService(IWarningRepository warningRepository,
                              TrendAppService trendAppService,
                              IHazardRepository hazardRepository) {
@@ -54,12 +59,27 @@ public class WarningAppService {
         this.hazardRepository = hazardRepository;
     }
 
-    /** 监测数据新增/修改后重算预警：先删该数据未处理预警，再按最新值与阈值重建 */
+    /** 监测数据新增/修改后重算预警：先删该数据未处理预警，再按最新值与二级阈值重建（支持冷却窗口防刷屏折叠） */
     public void recomputeForMonitorData(MonitorDataEntity data, ReservoirEntity reservoir) {
         warningRepository.deleteUnprocessedByMonitorDataId(data.getId());
         List<WarningEntity> warnings = WarningRule.evaluate(
-                data, reservoir.getWarningWaterLevel(), reservoir.getWarningRainfall());
+                data, reservoir.getWarningWaterLevel(),
+                reservoir.getGuaranteeWaterLevel(), reservoir.getWarningRainfall());
         for (WarningEntity warning : warnings) {
+            if (cooldownHours > 0) {
+                LocalDateTime since = LocalDateTime.now().minusHours(cooldownHours);
+                var existing = warningRepository.findLatestUnprocessedSince(
+                        reservoir.getId(), warning.getWarningType(), since);
+                if (existing.isPresent()) {
+                    WarningEntity active = existing.get();
+                    active.mergeSustainedTrigger(
+                            warning.getWarningValue(), warning.getWarningThreshold(),
+                            warning.getWarningLevel(), warning.getWarningContent(),
+                            data.getId(), data.getMonitorTime());
+                    warningRepository.save(active);
+                    continue;
+                }
+            }
             warningRepository.save(warning);
         }
     }
@@ -70,7 +90,12 @@ public class WarningAppService {
      */
     public void recomputeTrendHint(MonitorDataEntity data, ReservoirEntity reservoir) {
         TrendHintVO hint = trendAppService.estimate(reservoir.getId(), null, null);
-        if (!hint.estimable() || hint.leadHours() == null) {
+        if (!hint.estimable() || hint.leadHours() == null || !hint.shouldPersist()) {
+            return;
+        }
+        // 历史补录不得错绑当前趋势：数据须有水位，且时刻落在本次估计窗口内（不早于窗口起点）
+        if (data.getWaterLevel() == null || data.getMonitorTime() == null
+                || hint.windowStart() == null || data.getMonitorTime().isBefore(hint.windowStart())) {
             return;
         }
         if (warningRepository.existsUnprocessed(data.getId(), DictEnums.WarningType.TREND)) {
@@ -79,10 +104,11 @@ public class WarningAppService {
         long hours = hint.windowStart() == null || hint.windowEnd() == null
                 ? 24 : Duration.between(hint.windowStart(), hint.windowEnd()).toHours();
         String fit = "LINEAR_FALLBACK".equals(hint.strategy()) ? "线性拟合（曲率退化）" : "二次拟合";
+        String confidence = "GENERAL".equals(hint.riskLevel()) ? "，估计区间存在不确定性" : "";
         String content = String.format(
-                "按近 %d 小时变化趋势（+%s m/h，%s），预计约 %d 小时后水位达到 %s m，接近警戒水位 %s m",
+                "按近 %d 小时变化趋势（+%s m/h，%s），预计约 %d 小时后水位达到 %s m，接近警戒水位 %s m%s",
                 hours, hint.slope(), fit,
-                hint.leadHours(), hint.forecastWaterLevel(), hint.warningWaterLevel());
+                hint.leadHours(), hint.forecastWaterLevel(), hint.warningWaterLevel(), confidence);
         warningRepository.save(new WarningEntity(
                 reservoir.getId(), data.getId(), DictEnums.WarningType.TREND.getCode(),
                 hint.forecastWaterLevel(), hint.warningWaterLevel(),
@@ -120,6 +146,7 @@ public class WarningAppService {
         if (warning.isVoided()) {
             throw new BusinessException(409, "预警已作废，不可处置");
         }
+        VersionGuard.check(warning.getVersion(), request.version());
         String decision = request.decision() == null || request.decision().isBlank()
                 ? DictEnums.WarningProcessDecision.PROCESSED.getCode() : request.decision();
         if (!ALLOWED_DECISIONS.contains(decision)) {
@@ -140,10 +167,11 @@ public class WarningAppService {
                 if (request.result() != null && request.result().length() > 500) {
                     throw new BusinessException(400, "处理结果不能超过500字");
                 }
-                // 单事务：先建隐患（reporter 取处置人、状态待处理），再回填预警并关闭
+                // 单事务：先建隐患（reporter 取处置人、状态待处理、来源记为 WARNING），再回填预警并关闭
                 HazardEntity hazard = new HazardEntity(
                         warning.getReservoirId(), handler.id(), title,
                         warning.getWarningContent(), level, null);
+                hazard.setSourceType("WARNING");
                 HazardEntity saved = hazardRepository.save(hazard);
                 // 转隐患时 result 可选：空则写真实结论（转出的隐患编号），不虚构处置事实
                 String result = request.result() == null || request.result().isBlank()

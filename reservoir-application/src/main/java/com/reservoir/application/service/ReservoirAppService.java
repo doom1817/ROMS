@@ -91,25 +91,35 @@ public class ReservoirAppService {
     private void applyFields(ReservoirEntity entity, ReservoirCreateRequest request) {
         applyFields(entity, request.reservoirName(), request.location(), request.managementUnit(),
                 request.designedCapacity(), request.normalWaterLevel(), request.warningWaterLevel(),
-                request.warningRainfall(), request.description());
+                request.guaranteeWaterLevel(), request.warningRainfall(), request.description());
     }
 
     private void applyFields(ReservoirEntity entity, ReservoirUpdateRequest request) {
         applyFields(entity, request.reservoirName(), request.location(), request.managementUnit(),
                 request.designedCapacity(), request.normalWaterLevel(), request.warningWaterLevel(),
-                request.warningRainfall(), request.description());
+                request.guaranteeWaterLevel(), request.warningRainfall(), request.description());
     }
 
     private void applyFields(ReservoirEntity entity, String reservoirName, String location,
                              String managementUnit, java.math.BigDecimal designedCapacity,
                              java.math.BigDecimal normalWaterLevel, java.math.BigDecimal warningWaterLevel,
+                             java.math.BigDecimal guaranteeWaterLevel,
                              java.math.BigDecimal warningRainfall, String description) {
+        if (normalWaterLevel != null && warningWaterLevel != null
+                && warningWaterLevel.compareTo(normalWaterLevel) < 0) {
+            throw new BusinessException(400, "警戒水位不能低于正常蓄水位");
+        }
+        if (warningWaterLevel != null && guaranteeWaterLevel != null
+                && guaranteeWaterLevel.compareTo(warningWaterLevel) < 0) {
+            throw new BusinessException(400, "保证水位不能低于警戒水位");
+        }
         entity.setReservoirName(reservoirName);
         entity.setLocation(location);
         entity.setManagementUnit(managementUnit);
         entity.setDesignedCapacity(designedCapacity);
         entity.setNormalWaterLevel(normalWaterLevel);
         entity.setWarningWaterLevel(warningWaterLevel);
+        entity.setGuaranteeWaterLevel(guaranteeWaterLevel);
         entity.setWarningRainfall(warningRainfall);
         entity.setDescription(description);
     }
@@ -117,7 +127,7 @@ public class ReservoirAppService {
     private ReservoirResponse toResponse(ReservoirEntity e) {
         return new ReservoirResponse(e.getId(), e.getReservoirName(), e.getLocation(),
                 e.getManagementUnit(), e.getDesignedCapacity(), e.getNormalWaterLevel(),
-                e.getWarningWaterLevel(), e.getWarningRainfall(), e.getDescription(),
-                e.getCreateTime(), e.getUpdateTime());
+                e.getWarningWaterLevel(), e.getGuaranteeWaterLevel(), e.getWarningRainfall(),
+                e.getDescription(), e.getCreateTime(), e.getUpdateTime());
     }
 }

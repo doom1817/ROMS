@@ -54,23 +54,26 @@ public class FileController {
     @Operation(summary = "更新图片说明", description = "说明写这张图拍的是什么，例如大坝背水坡左侧裂缝")
     @org.springframework.web.bind.annotation.PutMapping("/{id}/caption")
     public ApiResponse<Void> caption(@PathVariable Long id,
-                                     @org.springframework.web.bind.annotation.RequestBody CaptionRequest request) {
-        fileAppService.updateCaption(id, request.caption());
+                                     @org.springframework.web.bind.annotation.RequestBody CaptionRequest request,
+                                     @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        fileAppService.updateCaption(id, request.caption(), user);
         return ApiResponse.success(null);
     }
 
     @Operation(summary = "删除未绑定图片", description = "表单放弃或提交失败时清理孤儿图片")
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> delete(@PathVariable Long id) {
-        fileAppService.delete(id);
+    public ApiResponse<Void> delete(@PathVariable Long id,
+                                    @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        fileAppService.delete(id, user);
         return ApiResponse.success(null);
     }
 
     @Operation(summary = "查询业务记录的附件", description = "targetType 取值 INSPECTION/HAZARD/EQUIPMENT/MAINTENANCE")
     @GetMapping
     public ApiResponse<List<AttachmentResponse>> list(
-            @RequestParam String targetType, @RequestParam Long targetId) {
-        List<AttachmentResponse> result = fileAppService.findByTarget(targetType, targetId).stream()
+            @RequestParam String targetType, @RequestParam Long targetId,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        List<AttachmentResponse> result = fileAppService.findByTarget(targetType, targetId, user).stream()
                 .map(e -> new AttachmentResponse(e.getId(), e.getFilePath(), e.getFileName(),
                         e.getCaption(), e.getMimeType(), e.getFileSize(), e.getUploadTime(),
                         fileStorage.exists(e.getFilePath())))

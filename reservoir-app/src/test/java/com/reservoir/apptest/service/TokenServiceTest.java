@@ -40,4 +40,14 @@ class TokenServiceTest {
         assertNull(service.getUser(managerToken));
         assertEquals("admin", service.getUser(adminToken).username());
     }
+
+    @Test
+    void shouldEvictExpiredTokensOnScheduledCleanup() throws InterruptedException {
+        TokenService service = new TokenService(50);
+        service.createToken(new LoginUser(1L, "admin", "管理员", "ADMIN"));
+        service.createToken(new LoginUser(2L, "manager", "水库管理员", "MANAGER"));
+        Thread.sleep(80);
+        assertEquals(2, service.evictExpired());
+        assertEquals(0, service.evictExpired());
+    }
 }

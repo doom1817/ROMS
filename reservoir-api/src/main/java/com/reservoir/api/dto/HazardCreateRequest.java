@@ -22,5 +22,12 @@ public record HazardCreateRequest(
         String hazardLevel,
         @Size(max = 200, message = "隐患位置不能超过200字")
         String location,
-        List<Long> attachmentIds) {
+        List<Long> attachmentIds,
+        Long inspectionId) {
+
+    /** 兼容未传来源巡检 ID 的旧调用方 */
+    public HazardCreateRequest(Long reservoirId, String hazardTitle, String hazardContent,
+                               String hazardLevel, String location, List<Long> attachmentIds) {
+        this(reservoirId, hazardTitle, hazardContent, hazardLevel, location, attachmentIds, null);
+    }
 }

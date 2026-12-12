@@ -184,12 +184,13 @@ async function handleAction() {
   processSaving.value = true
   try {
     const id = current.value.id
+    const version = current.value?.version ?? null
     if (action.value === 'assign') {
-      await assignHazard(id, { assigneeId: assignForm.assigneeId, dueDate: assignForm.dueDate, priority: assignForm.priority })
+      await assignHazard(id, { assigneeId: assignForm.assigneeId, dueDate: assignForm.dueDate, priority: assignForm.priority, version })
     } else if (action.value === 'submit') {
-      await submitHazard(id, { result: submitForm.result })
+      await submitHazard(id, { result: submitForm.result, version })
     } else if (action.value === 'recheck') {
-      await recheckHazard(id, { passed: recheckForm.passed, result: recheckForm.result })
+      await recheckHazard(id, { passed: recheckForm.passed, result: recheckForm.result, version })
     }
     ElMessage.success('操作成功')
     processVisible.value = false
