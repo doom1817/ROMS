@@ -112,9 +112,14 @@ public class AiFunctionExecutor {
 
     private Map<String, Object> recentMonitorData(Long reservoirId, int limit) {
         requireReservoir(reservoirId);
-        List<MonitorDataEntity> rows = monitorRepository.findPage(reservoirId, null, null, 0, clamp(limit));
+        int want = clamp(limit);
+        List<MonitorDataEntity> rows = monitorRepository.findPage(reservoirId, null, null, 0, want);
         Map<String, Object> fact = new LinkedHashMap<>();
         fact.put("条数", rows.size());
+        fact.put("请求条数", want);
+        // 模型可能问"最近 50 条"而这里只取了上限 20 条，必须如实告知被截断，
+        // 否则回答会让人误以为这就是全部数据
+        fact.put("已截断", want < limit);
         fact.put("数据", rows.stream().map(m -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("监测时间", m.getMonitorTime());
@@ -154,11 +159,17 @@ public class AiFunctionExecutor {
 
     private Map<String, Object> activeWarnings(Long reservoirId, int limit) {
         requireReservoir(reservoirId);
+        int want = clamp(limit);
         List<WarningEntity> rows = warningRepository.findPage(
                 reservoirId, DictEnums.WarningProcessStatus.UNPROCESSED.getCode(),
-                null, null, null, 0, clamp(limit));
+                null, null, null, 0, want);
         Map<String, Object> fact = new LinkedHashMap<>();
         fact.put("条数", rows.size());
+        // 给模型一个"总共有多少"，它才能说出"共 X 条，以下列出前 N 条"
+        long total = warningRepository.countPage(reservoirId,
+                DictEnums.WarningProcessStatus.UNPROCESSED.getCode(), null, null, null);
+        fact.put("未处理总数", total);
+        fact.put("已截断", rows.size() < total);
         fact.put("数据", rows.stream().map(w -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("预警类型", w.getWarningType());
@@ -174,11 +185,16 @@ public class AiFunctionExecutor {
 
     private Map<String, Object> openHazards(Long reservoirId, LoginUser viewer, int limit) {
         requireReservoir(reservoirId);
+        Long viewerId = viewer == null ? null : viewer.id();
+        boolean inspectorScope = isInspector(viewer);
         List<HazardEntity> rows = hazardRepository.findPage(
-                reservoirId, null, null, viewer == null ? null : viewer.id(),
-                isInspector(viewer), null, false, 0, clamp(limit));
+                reservoirId, null, null, viewerId, inspectorScope, null, false, 0, clamp(limit));
         Map<String, Object> fact = new LinkedHashMap<>();
         fact.put("条数", rows.size());
+        long total = hazardRepository.countPage(
+                reservoirId, null, null, viewerId, inspectorScope, null, false);
+        fact.put("未闭环总数", total);
+        fact.put("已截断", rows.size() < total);
         fact.put("数据", rows.stream().map(h -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("隐患标题", h.getHazardTitle());

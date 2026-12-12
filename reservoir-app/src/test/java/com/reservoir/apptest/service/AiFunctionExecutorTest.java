@@ -178,6 +178,55 @@ class AiFunctionExecutorTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void shouldFlagTruncationWhenRequestExceedsCap() {
+        lenient().when(monitorRepository.findPage(any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+        // 模型要 50 条，实际只能给 20 条，必须如实标记被截断
+        Map<String, Object> fact = (Map<String, Object>) executor.execute(
+                "get_recent_monitor_data", 1L, manager, Map.of("limit", 50));
+        assertThat(fact.get("请求条数")).isEqualTo(20);
+        assertThat(fact.get("已截断")).isEqualTo(true);
+
+        // 要 5 条则不截断
+        Map<String, Object> small = (Map<String, Object>) executor.execute(
+                "get_recent_monitor_data", 1L, manager, Map.of("limit", 5));
+        assertThat(small.get("已截断")).isEqualTo(false);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldReportWarningTotalWhenTruncated() {
+        WarningEntity w = new WarningEntity();
+        w.setWarningType("水位");
+        lenient().when(warningRepository.findPage(any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of(w));
+        // 库里未处理 42 条，只列出 1 条，回答要能说出总数
+        lenient().when(warningRepository.countPage(any(), any(), any(), any(), any())).thenReturn(42L);
+
+        Map<String, Object> fact = (Map<String, Object>) executor.execute(
+                "get_active_warnings", 1L, manager, Map.of("limit", 1));
+        assertThat(fact.get("条数")).isEqualTo(1);
+        assertThat(fact.get("未处理总数")).isEqualTo(42L);
+        assertThat(fact.get("已截断")).isEqualTo(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldReportHazardTotalWhenTruncated() {
+        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
+                anyInt(), anyInt())).thenReturn(List.of(new HazardEntity()));
+        lenient().when(hazardRepository.countPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean()))
+                .thenReturn(9L);
+
+        Map<String, Object> fact = (Map<String, Object>) executor.execute(
+                "get_open_hazards", 1L, manager, Map.of("limit", 1));
+        assertThat(fact.get("条数")).isEqualTo(1);
+        assertThat(fact.get("未闭环总数")).isEqualTo(9L);
+        assertThat(fact.get("已截断")).isEqualTo(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void shouldReturnEmptyWarningListWhenNone() {
         lenient().when(warningRepository.findPage(any(), any(), any(), any(), any(), anyInt(), anyInt()))
                 .thenReturn(List.of());
