@@ -1,16 +1,19 @@
 package com.reservoir.apptest.controller;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.reservoir.infrastructure.dao.po.EquipmentPO;
 import com.reservoir.infrastructure.dao.po.HazardPO;
 import com.reservoir.infrastructure.dao.po.MonitorDataPO;
+import com.reservoir.infrastructure.dao.po.OperationLogPO;
 import com.reservoir.infrastructure.dao.po.ReservoirPO;
 import com.reservoir.infrastructure.dao.po.SysUserPO;
 import com.reservoir.infrastructure.dao.po.WarningPO;
 import com.reservoir.infrastructure.dao.mapper.EquipmentMapper;
 import com.reservoir.infrastructure.dao.mapper.HazardMapper;
 import com.reservoir.infrastructure.dao.mapper.MonitorDataMapper;
+import com.reservoir.infrastructure.dao.mapper.OperationLogMapper;
 import com.reservoir.infrastructure.dao.mapper.ReservoirMapper;
 import com.reservoir.infrastructure.dao.mapper.SysUserMapper;
 import com.reservoir.infrastructure.dao.mapper.WarningMapper;
@@ -28,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,6 +57,8 @@ class StatisticsAiIntegrationTest {
     ObjectMapper objectMapper;
     @Autowired
     SysUserMapper userMapper;
+    @Autowired
+    OperationLogMapper operationLogMapper;
     @Autowired
     ReservoirMapper reservoirMapper;
     @Autowired
@@ -285,8 +291,23 @@ class StatisticsAiIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         String answer = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").asText();
+                .path("data").path("answer").asText();
         assertTrue(!answer.isBlank());
+        // 测试环境未配置 AI Key，应明确给出降级原因而不是假装正常回答
+        String degraded = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("degradedReason").asText();
+        assertTrue(!degraded.isBlank());
+
+        // 问答应留一条操作日志，记录原问句与降级原因，事后可追溯"AI 当时看到了什么"
+        OperationLogPO logRow = operationLogMapper.selectOne(
+                new LambdaQueryWrapper<OperationLogPO>()
+                        .eq(OperationLogPO::getModule, "AI")
+                        .eq(OperationLogPO::getAction, "问答")
+                        .orderByDesc(OperationLogPO::getId)
+                        .last("LIMIT 1"));
+        assertNotNull(logRow, "问答未写入操作日志");
+        assertTrue(logRow.getDetail().contains("当前水位是否正常？"));
+        assertTrue(logRow.getDetail().contains("未配置AI服务"));
 
         mockMvc.perform(post("/ai/chat").header("Authorization", "Bearer " + manager.token())
                         .param("reservoirId", String.valueOf(reservoirId))

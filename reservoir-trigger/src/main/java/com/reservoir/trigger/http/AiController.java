@@ -1,5 +1,6 @@
 package com.reservoir.trigger.http;
 
+import com.reservoir.api.dto.AiAnswerResponse;
 import com.reservoir.api.dto.AiReportResponse;
 import com.reservoir.application.service.AiAppService;
 import com.reservoir.domain.ai.model.entity.AiReportEntity;
@@ -60,11 +61,12 @@ public class AiController {
         return ApiResponse.success(ApiAssemblers.toPage(page, ApiAssemblers::toAiReportResponse));
     }
 
-    @Operation(summary = "智能问答", description = "问题不能为空且不超过200字；AI 不可用时返回本地基础提示")
+    @Operation(summary = "智能问答", description = "基于 function calling：模型通过服务端数据函数取数后作答，答案中的数值必须能在查询结果中找到出处，否则替换为兜底提示；问题不能为空且不超过200字")
     @PostMapping("/chat")
-    public ApiResponse<String> chat(
+    public ApiResponse<AiAnswerResponse> chat(
             @RequestParam @NotNull(message = "水库不能为空") Long reservoirId,
-            @RequestParam @NotBlank(message = "问题不能为空") @Size(max = 200, message = "问题不能超过200字") String question) {
-        return ApiResponse.success(service.answer(question, reservoirId));
+            @RequestParam @NotBlank(message = "问题不能为空") @Size(max = 200, message = "问题不能超过200字") String question,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        return ApiResponse.success(service.chat(question, reservoirId, user));
     }
 }

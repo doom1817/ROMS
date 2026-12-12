@@ -68,10 +68,19 @@ function openViewer(row) {
   viewerVisible.value = true
 }
 
-// ---- 智能问答（所有登录角色可用；AI 不可用时返回本地基础提示）----
+// ---- 智能问答（function calling：模型查了哪些数据会一并展示，避免看起来像凭空生成）----
 const question = ref('')
 const asking = ref(false)
-const answer = reactive({ question: '', content: '' })
+const answer = reactive({ question: '', content: '', calledFunctions: [], degradedReason: '' })
+
+// 函数名 → 中文，用于"依据"一栏；未登记的名字原样显示，保证不漏
+const FUNCTION_LABELS = {
+  get_reservoir_overview: '运行概况',
+  get_recent_monitor_data: '监测数据',
+  get_trend_hint: '水位趋势',
+  get_active_warnings: '未处理预警',
+  get_open_hazards: '未闭环隐患',
+}
 
 async function handleAsk() {
   if (!question.value.trim()) {
@@ -80,9 +89,11 @@ async function handleAsk() {
   }
   asking.value = true
   try {
-    const content = await aiChat({ reservoirId: reservoirId.value, question: question.value.trim() })
+    const data = await aiChat({ reservoirId: reservoirId.value, question: question.value.trim() })
     answer.question = question.value.trim()
-    answer.content = content
+    answer.content = data?.answer || ''
+    answer.calledFunctions = data?.calledFunctions || []
+    answer.degradedReason = data?.degradedReason || ''
   } finally {
     asking.value = false
   }
@@ -236,7 +247,20 @@ onMounted(async () => {
         <div v-if="asking" class="answer-skeleton" role="status" aria-label="正在生成回答">
           <span class="skeleton-bar" /><span class="skeleton-bar" /><span class="skeleton-bar" />
         </div>
-        <div v-else class="answer-content">{{ answer.content }}</div>
+        <template v-else>
+          <!-- 降级/被拦截时说明原因，避免用户以为这就是系统的正式结论 -->
+          <el-alert
+            v-if="answer.degradedReason"
+            type="warning"
+            :closable="false"
+            :title="answer.degradedReason"
+            class="answer-degraded"
+          />
+          <div class="answer-content">{{ answer.content }}</div>
+          <p v-if="answer.calledFunctions.length" class="answer-sources">
+            数据来源：{{ answer.calledFunctions.map((f) => FUNCTION_LABELS[f] || f).join('、') }}
+          </p>
+        </template>
       </section>
 
       <el-empty v-else description="还没有提问，试试问一个关于当前水库运行情况的问题" :image-size="60" />
@@ -369,6 +393,20 @@ onMounted(async () => {
 .answer-question {
   margin: 0 0 var(--app-space-3);
   font-size: var(--app-font-label);
+  color: var(--el-text-color-secondary);
+}
+
+/* 降级提示紧贴正文上方，让"这不是正式结论"先于内容被看到 */
+.answer-degraded {
+  margin-bottom: var(--app-space-3);
+}
+
+/* 数据来源：弱于正文的补充信息，说明答案查了哪些数据 */
+.answer-sources {
+  margin: var(--app-space-3) 0 0;
+  padding-top: var(--app-space-2);
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 

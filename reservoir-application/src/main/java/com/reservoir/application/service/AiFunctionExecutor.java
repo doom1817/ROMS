@@ -1,0 +1,227 @@
+package com.reservoir.application.service;
+
+import com.reservoir.domain.ai.model.valobj.AiFunctions;
+import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
+import com.reservoir.domain.inspection.model.entity.HazardEntity;
+import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
+import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
+import com.reservoir.domain.monitor.model.entity.MonitorDataEntity;
+import com.reservoir.domain.monitor.model.entity.WarningEntity;
+import com.reservoir.domain.monitor.model.valobj.TrendHintVO;
+import com.reservoir.domain.reservoir.adapter.repository.IReservoirRepository;
+import com.reservoir.domain.reservoir.model.entity.ReservoirEntity;
+import com.reservoir.types.common.RoleCodes;
+import com.reservoir.types.context.LoginUser;
+import com.reservoir.types.enums.DictEnums;
+import com.reservoir.types.exception.BusinessException;
+import org.springframework.stereotype.Service;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 智能问答的数据函数执行器：模型说要哪个函数，这里就去查库并返回结构化事实。
+ *
+ * <p>定位是"给模型的取数接口"，不是业务服务——不写库、不改状态、不生成结论。
+ * 所有函数都强制限定在调用方传入的 reservoirId 上，模型无法通过参数越权查看别的水库；
+ * 因此模型即使被提示词诱导，也只能拿到当前水库的数据。</p>
+ *
+ * <p>返回的是 Map 结构而非 DTO：模型只读 JSON，不需要类型契约；
+ * 同时 {@code AnswerGrounding} 会遍历这个结构抽取数值作为事实池。</p>
+ */
+@Service
+public class AiFunctionExecutor {
+
+    /** 单次执行最多返回的明细行数，避免把大段数据塞进上下文 */
+    private static final int MAX_ROWS = 20;
+
+    private final IReservoirRepository reservoirRepository;
+    private final IMonitorDataRepository monitorRepository;
+    private final IWarningRepository warningRepository;
+    private final IHazardRepository hazardRepository;
+    private final TrendAppService trendAppService;
+
+    public AiFunctionExecutor(IReservoirRepository reservoirRepository,
+                              IMonitorDataRepository monitorRepository,
+                              IWarningRepository warningRepository,
+                              IHazardRepository hazardRepository,
+                              TrendAppService trendAppService) {
+        this.reservoirRepository = reservoirRepository;
+        this.monitorRepository = monitorRepository;
+        this.warningRepository = warningRepository;
+        this.hazardRepository = hazardRepository;
+        this.trendAppService = trendAppService;
+    }
+
+    /**
+     * 执行一个函数调用。
+     *
+     * @param name        函数名，必须来自 {@link AiFunctions}
+     * @param reservoirId 当前会话锁定的水库，不接受模型改写
+     * @param args        模型给出的参数，只取白名单内的键
+     */
+    /**
+     * 执行一个函数调用。
+     *
+     * @param name        函数名，必须来自 {@link AiFunctions}
+     * @param reservoirId 当前会话锁定的水库，不接受模型改写
+     * @param viewer      当前登录用户，用于把隐患查询收敛到本人数据范围
+     * @param args        模型给出的参数，只取白名单内的键
+     */
+    public Object execute(String name, Long reservoirId, LoginUser viewer, Map<String, Object> args) {
+        if (!AiFunctions.isKnown(name)) {
+            throw new BusinessException(400, "不支持的数据函数：" + name);
+        }
+        return switch (name) {
+            case AiFunctions.RESERVOIR_OVERVIEW -> overview(reservoirId, viewer);
+            case AiFunctions.RECENT_MONITOR_DATA -> recentMonitorData(reservoirId, intArg(args, "limit", 10));
+            case AiFunctions.TREND_HINT -> trendHint(reservoirId, intArg(args, "analysisHours", 24));
+            case AiFunctions.ACTIVE_WARNINGS -> activeWarnings(reservoirId, intArg(args, "limit", 10));
+            case AiFunctions.OPEN_HAZARDS -> openHazards(reservoirId, viewer, intArg(args, "limit", 10));
+            default -> throw new BusinessException(400, "不支持的数据函数：" + name);
+        };
+    }
+
+    private Map<String, Object> overview(Long reservoirId, LoginUser viewer) {
+        ReservoirEntity reservoir = requireReservoir(reservoirId);
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("水库名称", reservoir.getReservoirName());
+        fact.put("正常蓄水位", reservoir.getNormalWaterLevel());
+        fact.put("汛限水位", reservoir.getWarningWaterLevel());
+        fact.put("预警雨量阈值", reservoir.getWarningRainfall());
+
+        List<MonitorDataEntity> latest = monitorRepository.findPage(reservoirId, null, null, 0, 1);
+        if (latest.isEmpty()) {
+            fact.put("最新监测", "暂无监测数据");
+        } else {
+            MonitorDataEntity m = latest.get(0);
+            Map<String, Object> monitor = new LinkedHashMap<>();
+            monitor.put("监测时间", m.getMonitorTime());
+            monitor.put("水位", m.getWaterLevel());
+            monitor.put("雨量", m.getRainfall());
+            monitor.put("库容", m.getStorageCapacity());
+            fact.put("最新监测", monitor);
+        }
+        fact.put("未处理预警数", warningRepository.countPage(reservoirId,
+                DictEnums.WarningProcessStatus.UNPROCESSED.getCode(), null, null, null));
+        fact.put("未闭环隐患数", hazardRepository.countPage(reservoirId, null, null,
+                viewer == null ? null : viewer.id(), isInspector(viewer), null, false));
+        return fact;
+    }
+
+    private Map<String, Object> recentMonitorData(Long reservoirId, int limit) {
+        requireReservoir(reservoirId);
+        List<MonitorDataEntity> rows = monitorRepository.findPage(reservoirId, null, null, 0, clamp(limit));
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("条数", rows.size());
+        fact.put("数据", rows.stream().map(m -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("监测时间", m.getMonitorTime());
+            row.put("水位", m.getWaterLevel());
+            row.put("雨量", m.getRainfall());
+            row.put("库容", m.getStorageCapacity());
+            row.put("数据来源", m.getDataSource());
+            return row;
+        }).toList());
+        return fact;
+    }
+
+    private Map<String, Object> trendHint(Long reservoirId, int analysisHours) {
+        requireReservoir(reservoirId);
+        // 参数夹到算法允许的区间内，避免模型给出 0 或 10000 触发 400 让整轮问答失败
+        int hours = Math.min(Math.max(analysisHours, 1), 168);
+        TrendHintVO trend = trendAppService.estimate(reservoirId, hours, null);
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("可估算", trend.estimable());
+        fact.put("分析窗口小时", hours);
+        if (!trend.estimable()) {
+            fact.put("原因", trend.reasonText());
+            return fact;
+        }
+        fact.put("策略", trend.strategy());
+        fact.put("样本数", trend.sampleCount());
+        fact.put("当前水位", trend.currentWaterLevel());
+        fact.put("外推水位", trend.forecastWaterLevel());
+        fact.put("汛限水位", trend.warningWaterLevel());
+        fact.put("提前小时", trend.leadHours());
+        fact.put("坡率", trend.slope());
+        fact.put("拟合优度", trend.rSquared());
+        fact.put("窗口开始", trend.windowStart());
+        fact.put("窗口结束", trend.windowEnd());
+        return fact;
+    }
+
+    private Map<String, Object> activeWarnings(Long reservoirId, int limit) {
+        requireReservoir(reservoirId);
+        List<WarningEntity> rows = warningRepository.findPage(
+                reservoirId, DictEnums.WarningProcessStatus.UNPROCESSED.getCode(),
+                null, null, null, 0, clamp(limit));
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("条数", rows.size());
+        fact.put("数据", rows.stream().map(w -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("预警类型", w.getWarningType());
+            row.put("预警等级", w.getWarningLevel());
+            row.put("预警值", w.getWarningValue());
+            row.put("阈值", w.getWarningThreshold());
+            row.put("内容", w.getWarningContent());
+            row.put("生成时间", w.getCreateTime());
+            return row;
+        }).toList());
+        return fact;
+    }
+
+    private Map<String, Object> openHazards(Long reservoirId, LoginUser viewer, int limit) {
+        requireReservoir(reservoirId);
+        List<HazardEntity> rows = hazardRepository.findPage(
+                reservoirId, null, null, viewer == null ? null : viewer.id(),
+                isInspector(viewer), null, false, 0, clamp(limit));
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("条数", rows.size());
+        fact.put("数据", rows.stream().map(h -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("隐患标题", h.getHazardTitle());
+            row.put("等级", h.getHazardLevel());
+            row.put("处理状态", h.getProcessStatus());
+            row.put("位置", h.getLocation());
+            row.put("期限", h.getDueDate() == null ? null : h.getDueDate().toString());
+            row.put("上报时间", h.getReportTime());
+            return row;
+        }).toList());
+        return fact;
+    }
+
+    private ReservoirEntity requireReservoir(Long reservoirId) {
+        return reservoirRepository.findById(reservoirId)
+                .orElseThrow(() -> new BusinessException(404, "水库不存在"));
+    }
+
+    /** INSPECTOR 只看本人上报或被指派的隐患，与 HazardAppService 的数据范围保持一致 */
+    private boolean isInspector(LoginUser viewer) {
+        return viewer != null && RoleCodes.INSPECTOR.equals(viewer.roleCode());
+    }
+
+    private int clamp(int limit) {
+        return Math.min(Math.max(limit, 1), MAX_ROWS);
+    }
+
+    /** 模型参数是 JSON，可能是 Integer 也可能是字符串，统一转换并容错 */
+    private int intArg(Map<String, Object> args, String key, int fallback) {
+        if (args == null) {
+            return fallback;
+        }
+        Object raw = args.get(key);
+        if (raw instanceof Number number) {
+            return number.intValue();
+        }
+        if (raw instanceof CharSequence text) {
+            try {
+                return Integer.parseInt(text.toString().trim());
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+}

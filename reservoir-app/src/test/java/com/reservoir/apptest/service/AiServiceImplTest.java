@@ -1,7 +1,9 @@
 package com.reservoir.apptest.service;
 
+import com.reservoir.api.dto.AiAnswerResponse;
 import com.reservoir.application.config.AiProperties;
 import com.reservoir.application.service.AiAppService;
+import com.reservoir.application.service.AiFunctionExecutor;
 import com.reservoir.domain.ai.adapter.repository.IAiReportRepository;
 import com.reservoir.domain.ai.model.entity.AiReportEntity;
 import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
@@ -43,6 +45,12 @@ class AiServiceImplTest {
     IMonitorDataRepository monitorRepository;
     @Mock
     IWarningRepository warningRepository;
+    @Mock
+    com.reservoir.domain.inspection.adapter.repository.IHazardRepository hazardRepository;
+    @Mock
+    com.reservoir.application.service.TrendAppService trendAppService;
+    @Mock
+    com.reservoir.application.gateway.ChatCompletionGateway gateway;
 
     private AiProperties properties;
     private AiAppService service;
@@ -53,10 +61,17 @@ class AiServiceImplTest {
         properties = new AiProperties();
         properties.setEnabled(false);
         properties.setTimeout(Duration.ofSeconds(2));
-        service = new AiAppService(properties, reportRepository, reservoirRepository,
-                monitorRepository, warningRepository);
+        service = newService();
         reservoir.setId(1L);
         reservoir.setReservoirName("降级测试水库");
+    }
+
+    /** 函数执行器、网关与 AiAppService 一起装配，抽出来避免多处重复 */
+    private AiAppService newService() {
+        AiFunctionExecutor executor = new AiFunctionExecutor(reservoirRepository, monitorRepository,
+                warningRepository, hazardRepository, trendAppService);
+        return new AiAppService(properties, reportRepository, reservoirRepository,
+                monitorRepository, warningRepository, executor, gateway);
     }
 
     private void stubContextData() {
@@ -84,8 +99,7 @@ class AiServiceImplTest {
         properties.setEnabled(true);
         properties.setApiKey("test-key-not-a-secret");
         properties.setBaseUrl("http://127.0.0.1:1");
-        service = new AiAppService(properties, reportRepository, reservoirRepository,
-                monitorRepository, warningRepository);
+        service = newService();
         stubContextData();
         AiReportEntity report = service.generate(1L, "日报", 9L);
         assertThat(report.getReportContent()).contains("运行概况");
@@ -111,8 +125,12 @@ class AiServiceImplTest {
     @Test
     void shouldAnswerWithFallbackAndRejectUnknownReservoir() {
         stubContextData();
-        assertThat(service.answer("水位如何？", 1L)).contains("建议先查看");
-        assertThatThrownBy(() -> service.answer("水位如何？", 999999L))
+        AiAnswerResponse answer = service.answer("水位如何？", 1L, null);
+        assertThat(answer.answer()).contains("建议先查看");
+        // 未配置 Key 时不发任何请求，也不应声称查过数据
+        assertThat(answer.calledFunctions()).isEmpty();
+        assertThat(answer.degradedReason()).isEqualTo("未配置AI服务");
+        assertThatThrownBy(() -> service.answer("水位如何？", 999999L, null))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("水库不存在")
                 .extracting("code")
