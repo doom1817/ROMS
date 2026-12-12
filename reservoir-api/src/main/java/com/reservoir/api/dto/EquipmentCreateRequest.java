@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
 /**
- * 新增设备请求，运行状态默认"正常"，允许值见状态字典（docs/后端设计.md §6）。
+ * 新增设备请求，运行状态默认"正常"，允许值见状态字典（docs/design/后端设计.md §6）。
  *
  * @author kdoom
  */

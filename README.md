@@ -57,10 +57,11 @@ mvn test
 ```
 
 测试使用独立库 `reservoir_management_test`（连接串带 `createDatabaseIfNotExist=true`），
-并由 `reservoir-app/src/test/resources/schema-test.sql` 自动建表。共 100 个用例，覆盖：
+并由 `reservoir-app/src/test/resources/schema-test.sql` 自动建表。共 176 个用例，覆盖：
 认证与权限（bcrypt 登录、旧摘要拒绝）、水库/监测/预警联动（含趋势提示落库与去重）、
 趋势算法七类序列、设备与维修、巡检与隐患四态闭环（分派/提交/复核/数据范围）、
-预警转隐患（单事务回滚）、乐观锁并发冲突与逻辑作废口径、统计与 AI 降级、令牌服务、文件上传。
+巡检检查清单与状态推导、预警转隐患（单事务回滚）、乐观锁并发冲突与逻辑作废口径、
+操作日志留痕、监测数据 CSV 导入导出、统计与 AI 降级、AI function calling 循环与防幻觉、令牌服务、文件上传。
 
 ## 与旧实现的对应
 
@@ -78,7 +79,7 @@ mvn test
 
 ## 尚未落地的改进项
 
-`docs/改进方案.md` 的实施进度（2026-12-11）：**P0 水位趋势提前提示已落地**（领域算法、
+`docs/design/改进方案.md` 的实施进度（2026-12-11）：**P0 水位趋势提前提示已落地**（领域算法、
 `GET /monitor-data/trend-hint`、落库去重、监测页/看板趋势卡片、对比实验 `test/modules/trend/`）；
 **P1 隐患四态闭环已落地**（四态状态机、`/assign` `/submit` `/recheck` 与兼容路由、INSPECTOR
 数据范围扩展为上报或被指派、priority/location 字段、前端时间线与逾期标记）；
@@ -88,5 +89,14 @@ mvn test
 "数据修正留痕（旧值→新值）"随 P3 操作日志表一并实现）；
 **P2 预警转隐患已落地**（处置接口扩展 decision 三选、转隐患单事务回填 `hazard_id`/`process_decision`、
 无需处理记录原因、旧请求体兼容、前端处置弹窗改造）；
-P3–P6（操作日志、CSV 导入导出、巡检清单、AI function calling）未开始。
-其余列随对应阶段落地时补入 `schema.sql`。
+**P3 操作日志已落地**（`@OperationLog` 注解 + AOP 切面，只为成功留痕、不反射入参，`sys_operation_log` 表）；
+**P4 监测数据 CSV 导入导出已落地**（模板下载、整批校验失败即回滚、导出与列表同口径）；
+**P5 巡检检查清单已落地**（`inspection_item` 表、四类对象各一项、主状态由检查项推导而非手填）；
+**P6 AI function calling 已落地**（五个只读数据函数、有界循环最多 4 轮、答案数值逐个与事实池比对，
+无出处即降级；明细截断如实回传总数；已接入真实模型联调通过）。P0–P6 全部完成。
+
+## 文档
+
+`docs/` 按用途分为设计、进度、数据库、图示四类，入口见 [`docs/README.md`](docs/README.md)。
+常用几份：需求与方案在 `docs/design/`，环境与各阶段实现记录在 `docs/progress/`，
+建库用 `docs/database/schema.sql`（存量库升级用同目录 `migrate-demo-db.sql`）。

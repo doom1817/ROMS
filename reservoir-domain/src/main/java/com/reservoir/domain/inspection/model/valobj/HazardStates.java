@@ -3,7 +3,7 @@ package com.reservoir.domain.inspection.model.valobj;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 
 /**
- * 隐患四态状态机（docs/改进方案.md 表 4-1）。
+ * 隐患四态状态机（docs/design/改进方案.md 表 4-1）。
  * 本类只回答"当前状态能否流转到目标状态"，字段写入由 HazardEntity 的动作方法负责，
  * 避免分派、提交、复核三种语义混在同一个 onEnter 里。
  */
