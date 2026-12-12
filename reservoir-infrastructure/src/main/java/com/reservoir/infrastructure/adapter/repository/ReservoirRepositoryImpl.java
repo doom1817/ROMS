@@ -125,7 +125,7 @@ public class ReservoirRepositoryImpl implements IReservoirRepository {
 
     private LambdaQueryWrapper<ReservoirPO> keywordWrapper(String keyword) {
         LambdaQueryWrapper<ReservoirPO> w = new LambdaQueryWrapper<>();
-        // 与旧实现保持一致：只按水库名称模糊搜索
+        // 只按水库名称模糊搜索
         if (keyword != null && !keyword.isBlank()) {
             w.like(ReservoirPO::getReservoirName, keyword);
         }

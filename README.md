@@ -1,7 +1,7 @@
-# 水库运行管理系统（DDD 分层重构版）
+# 水库运行管理系统（DDD 分层版）
 
 基于 Spring Boot 3.4.5 + MyBatis-Plus 3.5.12 + MySQL 8 + JDK 21 的中小型山地水库运行管理系统后端。
-本仓库为 DDD 分层重构版本，替代原三层架构实现；**接口路径、请求响应字段、权限规则与业务行为保持与旧实现一致**。
+系统采用 DDD 分层结构，后端按七个 Maven 模块组织，前端基于 Vue 3 与 Element Plus。
 
 ## 模块结构
 
@@ -62,20 +62,6 @@ mvn test
 趋势算法七类序列、设备与维修、巡检与隐患四态闭环（分派/提交/复核/数据范围）、
 巡检检查清单与状态推导、预警转隐患（单事务回滚）、乐观锁并发冲突与逻辑作废口径、
 操作日志留痕、监测数据 CSV 导入导出、统计与 AI 降级、AI function calling 循环与防幻觉、令牌服务、文件上传。
-
-## 与旧实现的对应
-
-| 旧工程位置 | 新工程位置 |
-| --- | --- |
-| `controller` | `reservoir-trigger/http` |
-| `service` + `service/impl` | `reservoir-application/service`（接口与实现合并为应用服务类） |
-| `entity`（`@TableName`） | `reservoir-infrastructure/dao/po`（持久化对象） |
-| 领域对象 | `reservoir-domain/*/model/entity` |
-| `mapper` | `reservoir-infrastructure/dao/mapper` |
-| `dto` | `reservoir-api/dto` |
-| `common` / `exception` | `reservoir-types`（异常处理器与 `ResponseWriter` 在 `reservoir-trigger/handler`） |
-| `config`（拦截器） | `reservoir-trigger/interceptor` |
-| `config`（装配） | `reservoir-app/config` |
 
 ## 尚未落地的改进项
 

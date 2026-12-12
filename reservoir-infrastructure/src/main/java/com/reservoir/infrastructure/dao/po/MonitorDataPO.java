@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import lombok.Data;
 
 /**
- * MonitorDataPO，对应表 monitor_data，字段与旧工程 MonitorData 完全一致。
+ * MonitorDataPO，对应表 monitor_data。
  *
  * <p>仅负责数据库列映射，不含任何业务规则；与领域实体之间的转换由
  * infrastructure 的仓储实现完成。改进方案新增列（version、voided、

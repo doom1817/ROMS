@@ -6,7 +6,7 @@ import { Lock, User } from '@element-plus/icons-vue'
 import { login } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 
-/* ==================== 业务逻辑（与重构前完全一致，DESIGN §17） ==================== */
+/* ==================== 业务逻辑（DESIGN §17） ==================== */
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()

@@ -19,7 +19,7 @@ import java.util.Optional;
 
 /**
  * 设备仓储实现，含维修记录子资源。
- * 维修记录按 maintenance_time 倒序返回，与旧工程"最近维护在前"的口径一致。
+ * 维修记录按 maintenance_time 倒序返回，最近维护在前。
  */
 @Repository
 public class EquipmentRepositoryImpl implements IEquipmentRepository {

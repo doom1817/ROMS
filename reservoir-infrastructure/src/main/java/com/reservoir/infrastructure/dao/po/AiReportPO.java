@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 import lombok.Data;
 
 /**
- * AiReportPO，对应表 ai_report，字段与旧工程 AiReport 完全一致。
+ * AiReportPO，对应表 ai_report。
  *
  * <p>仅负责数据库列映射，不含任何业务规则；与领域实体之间的转换由
  * infrastructure 的仓储实现完成。改进方案新增列（version、voided、

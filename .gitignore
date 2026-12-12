@@ -32,3 +32,6 @@ AGENTS.md
 # 设计过程稿（效果稿与合同草案暂不入库）
 DESIGN.md
 design-preview-*.html
+
+# 图表生成物（含校验回执与截图，不入库）
+.archify/

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import lombok.Data;
 
 /**
- * InspectionPO，对应表 inspection_record，字段与旧工程 InspectionRecord 完全一致。
+ * InspectionPO，对应表 inspection_record。
  *
  * <p>仅负责数据库列映射，不含任何业务规则；与领域实体之间的转换由
  * infrastructure 的仓储实现完成。改进方案新增列（version、voided、
