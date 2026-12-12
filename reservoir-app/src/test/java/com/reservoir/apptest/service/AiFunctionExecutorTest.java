@@ -2,6 +2,7 @@ package com.reservoir.apptest.service;
 
 import com.reservoir.application.service.AiFunctionExecutor;
 import com.reservoir.application.service.TrendAppService;
+import com.reservoir.domain.ai.service.AnswerGrounding;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.model.entity.HazardEntity;
 import com.reservoir.domain.monitor.adapter.repository.IMonitorDataRepository;
@@ -185,12 +186,57 @@ class AiFunctionExecutorTest {
         Map<String, Object> fact = (Map<String, Object>) executor.execute(
                 "get_recent_monitor_data", 1L, manager, Map.of("limit", 50));
         assertThat(fact.get("请求条数")).isEqualTo(20);
-        assertThat(fact.get("已截断")).isEqualTo(true);
+        // 说明是给模型看的结论句，要写死"未返回"，不能只给布尔值
+        assertThat((String) fact.get("说明")).contains("未全部返回").contains("一部分");
 
         // 要 5 条则不截断
         Map<String, Object> small = (Map<String, Object>) executor.execute(
                 "get_recent_monitor_data", 1L, manager, Map.of("limit", 5));
-        assertThat(small.get("已截断")).isEqualTo(false);
+        assertThat((String) small.get("说明")).contains("全部返回");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldGroupWarningsByTypeSoModelNeedNotCount() {
+        WarningEntity a = new WarningEntity();
+        a.setWarningType("水位预警");
+        WarningEntity b = new WarningEntity();
+        b.setWarningType("水位预警");
+        WarningEntity c = new WarningEntity();
+        c.setWarningType("雨量预警");
+        lenient().when(warningRepository.findPage(any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of(a, b, c));
+        lenient().when(warningRepository.countPage(any(), any(), any(), any(), any())).thenReturn(3L);
+
+        Map<String, Object> fact = (Map<String, Object>) executor.execute(
+                "get_active_warnings", 1L, manager, Map.of());
+
+        Map<String, Long> byType = (Map<String, Long>) fact.get("按类型统计");
+        assertThat(byType).containsEntry("水位预警", 2L).containsEntry("雨量预警", 1L);
+        // 分组计数要能被防幻觉校验认可，否则模型照样算编造
+        assertThat(AnswerGrounding.findUnsupportedNumbers("水位 2 条，雨量 1 条",
+                AnswerGrounding.collectFacts(fact), true)).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldGroupHazardsByLevelAndStatus() {
+        HazardEntity h1 = new HazardEntity();
+        h1.setHazardLevel("一般");
+        h1.setProcessStatus("待处理");
+        HazardEntity h2 = new HazardEntity();
+        h2.setHazardLevel("较大");
+        h2.setProcessStatus("待处理");
+        lenient().when(hazardRepository.findPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(),
+                anyInt(), anyInt())).thenReturn(List.of(h1, h2));
+        lenient().when(hazardRepository.countPage(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean()))
+                .thenReturn(2L);
+
+        Map<String, Object> fact = (Map<String, Object>) executor.execute(
+                "get_open_hazards", 1L, manager, Map.of());
+
+        assertThat((Map<String, Long>) fact.get("按等级统计")).containsEntry("一般", 1L).containsEntry("较大", 1L);
+        assertThat((Map<String, Long>) fact.get("按状态统计")).containsEntry("待处理", 2L);
     }
 
     @Test

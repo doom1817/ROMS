@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 智能问答的数据函数执行器：模型说要哪个函数，这里就去查库并返回结构化事实。
@@ -118,8 +119,11 @@ public class AiFunctionExecutor {
         fact.put("条数", rows.size());
         fact.put("请求条数", want);
         // 模型可能问"最近 50 条"而这里只取了上限 20 条，必须如实告知被截断，
-        // 否则回答会让人误以为这就是全部数据
-        fact.put("已截断", want < limit);
+        // 否则回答会让人误以为这就是全部数据。用整句结论而不是布尔值，
+        // 因为模型看到 已截断=true 仍可能说成"未截断"，语义要写死。
+        fact.put("说明", want < limit
+                ? "系统单次最多返回" + want + "条，请求的" + limit + "条未全部返回，以下仅为其中一部分"
+                : "请求的" + want + "条已全部返回");
         fact.put("数据", rows.stream().map(m -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("监测时间", m.getMonitorTime());
@@ -170,6 +174,13 @@ public class AiFunctionExecutor {
                 DictEnums.WarningProcessStatus.UNPROCESSED.getCode(), null, null, null);
         fact.put("未处理总数", total);
         fact.put("已截断", rows.size() < total);
+        fact.put("说明", rows.size() < total
+                ? "未处理预警共" + total + "条，此处只列出前" + rows.size() + "条"
+                : "未处理预警共" + total + "条，已全部列出");
+        // 模型常被问"按类型分几条"，不给分组它就会自己数，数出来的数字过不了核对
+        Map<String, Long> byType = rows.stream().collect(Collectors.groupingBy(
+                w -> String.valueOf(w.getWarningType()), LinkedHashMap::new, Collectors.counting()));
+        fact.put("按类型统计", byType);
         fact.put("数据", rows.stream().map(w -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("预警类型", w.getWarningType());
@@ -195,6 +206,14 @@ public class AiFunctionExecutor {
                 reservoirId, null, null, viewerId, inspectorScope, null, false);
         fact.put("未闭环总数", total);
         fact.put("已截断", rows.size() < total);
+        fact.put("说明", rows.size() < total
+                ? "未闭环隐患共" + total + "条，此处只列出前" + rows.size() + "条"
+                : "未闭环隐患共" + total + "条，已全部列出");
+        // 同预警：按等级与处理状态给出计数，避免模型自己数
+        fact.put("按等级统计", rows.stream().collect(Collectors.groupingBy(
+                h -> String.valueOf(h.getHazardLevel()), LinkedHashMap::new, Collectors.counting())));
+        fact.put("按状态统计", rows.stream().collect(Collectors.groupingBy(
+                h -> String.valueOf(h.getProcessStatus()), LinkedHashMap::new, Collectors.counting())));
         fact.put("数据", rows.stream().map(h -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("隐患标题", h.getHazardTitle());

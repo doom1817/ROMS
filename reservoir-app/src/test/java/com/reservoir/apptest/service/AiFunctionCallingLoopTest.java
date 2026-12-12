@@ -145,6 +145,18 @@ class AiFunctionCallingLoopTest {
     }
 
     @Test
+    void shouldAllowNumbersUserMentionedInQuestion() {
+        gateway.replies.add(toolCallReply("get_recent_monitor_data", "{\"limit\":20}"));
+        // 模型复述问句里的 50，它不是数据结论而是用户自己的输入
+        gateway.replies.add(textReply("您请求了 50 条，系统单次最多返回 20 条，已在下方列出。"));
+
+        AiAnswerResponse answer = service.answer("最近 50 条监测数据有哪些？", 1L, manager);
+
+        assertThat(answer.degradedReason()).isNull();
+        assertThat(answer.answer()).contains("50").contains("20");
+    }
+
+    @Test
     void shouldBlockAnswerWithInventedNumber() {
         gateway.replies.add(toolCallReply("get_reservoir_overview", "{}"));
         // 24.5 在事实里不存在
