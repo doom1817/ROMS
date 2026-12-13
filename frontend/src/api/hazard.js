@@ -28,3 +28,8 @@ export function submitHazard(id, data) {
 export function recheckHazard(id, data) {
   return request.post(`/hazards/${id}/recheck`, data)
 }
+
+/** 逻辑作废隐患记录（必须传 { reason }） */
+export function voidHazard(id, data) {
+  return request.post(`/hazards/${id}/void`, data)
+}

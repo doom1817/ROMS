@@ -111,6 +111,31 @@ public class InspectionRepositoryImpl implements IInspectionRepository {
                 .eq(InspectionPO::getInspectorId, inspectorId));
     }
 
+    @Override
+    public List<InspectionEntity> findRecentByReservoirAndItemType(Long reservoirId, String itemType,
+                                                                   Long inspectorId, int limit) {
+        if (reservoirId == null || itemType == null || itemType.isBlank()) {
+            return List.of();
+        }
+        return mapper.selectRecentByReservoirAndItemType(
+                        reservoirId, itemType, inspectorId, Math.max(1, limit))
+                .stream().map(this::toEntity).toList();
+    }
+
+    @Override
+    public List<InspectionItemEntity> findItemsByInspectionIds(List<Long> inspectionIds, String itemType) {
+        if (inspectionIds == null || inspectionIds.isEmpty()) {
+            return List.of();
+        }
+        LambdaQueryWrapper<InspectionItemPO> w = new LambdaQueryWrapper<InspectionItemPO>()
+                .in(InspectionItemPO::getInspectionId, inspectionIds)
+                .orderByAsc(InspectionItemPO::getId);
+        if (itemType != null && !itemType.isBlank()) {
+            w.eq(InspectionItemPO::getItemType, itemType);
+        }
+        return itemMapper.selectList(w).stream().map(this::toItemEntity).toList();
+    }
+
     private LambdaQueryWrapper<InspectionPO> filterWrapper(Long reservoirId, Long inspectorId, String status,
                                                            LocalDateTime startTime, LocalDateTime endTime) {
         LambdaQueryWrapper<InspectionPO> w = new LambdaQueryWrapper<>();

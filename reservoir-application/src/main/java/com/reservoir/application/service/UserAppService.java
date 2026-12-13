@@ -2,12 +2,14 @@ package com.reservoir.application.service;
 
 import com.reservoir.api.dto.PasswordResetRequest;
 import com.reservoir.api.dto.UserCreateRequest;
+import com.reservoir.api.dto.UserOptionResponse;
 import com.reservoir.api.dto.UserResponse;
 import com.reservoir.api.dto.UserUpdateRequest;
 import com.reservoir.domain.ai.adapter.repository.IAiReportRepository;
 import com.reservoir.domain.inspection.adapter.repository.IHazardRepository;
 import com.reservoir.domain.inspection.adapter.repository.IInspectionRepository;
 import com.reservoir.domain.monitor.adapter.repository.IWarningRepository;
+import com.reservoir.domain.user.adapter.repository.ILoginAttemptGuard;
 import com.reservoir.domain.user.adapter.repository.IRoleRepository;
 import com.reservoir.domain.user.adapter.repository.ITokenStore;
 import com.reservoir.domain.user.adapter.repository.IUserRepository;
@@ -54,6 +56,7 @@ public class UserAppService {
     private final IWarningRepository warningRepository;
     private final IAiReportRepository aiReportRepository;
     private final ITokenStore tokenStore;
+    private final ILoginAttemptGuard loginAttemptGuard;
     private final PasswordEncoder passwordEncoder;
 
     public UserAppService(IUserRepository userRepository,
@@ -63,6 +66,7 @@ public class UserAppService {
                           IWarningRepository warningRepository,
                           IAiReportRepository aiReportRepository,
                           ITokenStore tokenStore,
+                          ILoginAttemptGuard loginAttemptGuard,
                           PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
@@ -71,15 +75,19 @@ public class UserAppService {
         this.warningRepository = warningRepository;
         this.aiReportRepository = aiReportRepository;
         this.tokenStore = tokenStore;
+        this.loginAttemptGuard = loginAttemptGuard;
         this.passwordEncoder = passwordEncoder;
     }
 
     public Map<String, Object> login(String username, String password) {
+        loginAttemptGuard.checkNotLocked(username);
         SysUserEntity user = userRepository.findByUsername(username).orElse(null);
         if (user == null || user.getStatus() == null || user.getStatus() != 1
                 || !verifyPassword(password, user.getPasswordHash())) {
+            loginAttemptGuard.recordFailure(username);
             throw new BusinessException(401, "用户名或密码错误");
         }
+        loginAttemptGuard.clear(username);
         upgradeLegacyHashIfNeeded(user, password);
         String roleCode = roleCodeOf(user.getRoleId());
         String token = tokenStore.createToken(
@@ -112,6 +120,24 @@ public class UserAppService {
         Map<Long, String> roleNames = roleNames();
         return userRepository.findAll().stream()
                 .map(user -> toResponse(user, roleNames)).toList();
+    }
+
+    /** 启用状态员工精简选项（供管理员分派隐患与按人员筛选使用，不含手机号等敏感字段） */
+    public List<UserOptionResponse> listEnabledOptions() {
+        Map<Long, SysRoleEntity> roleMap = roleRepository.findAll().stream()
+                .collect(Collectors.toMap(SysRoleEntity::getId, Function.identity()));
+        return userRepository.findAll().stream()
+                .filter(u -> u.getStatus() != null && u.getStatus() == 1)
+                .map(u -> {
+                    SysRoleEntity role = roleMap.get(u.getRoleId());
+                    return new UserOptionResponse(
+                            u.getId(),
+                            u.getUsername(),
+                            u.getRealName(),
+                            role != null ? role.getRoleCode() : "UNKNOWN",
+                            role != null ? role.getRoleName() : "未知角色");
+                })
+                .toList();
     }
 
     /** 角色下拉列表（用户管理用），只读 */
@@ -170,6 +196,9 @@ public class UserAppService {
             tokenStore.removeByUserId(id);
             OperationLogContext.append(roleChanged ? "角色变更，强制下线" : "账号停用，强制下线");
         }
+        if (request.status() == 1) {
+            loginAttemptGuard.clear(user.getUsername());
+        }
         OperationLogContext.append("更新账号 " + user.getUsername() + "，状态 " + request.status());
         return detail(id);
     }
@@ -181,6 +210,7 @@ public class UserAppService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
         tokenStore.removeByUserId(id);
+        loginAttemptGuard.clear(user.getUsername());
         OperationLogContext.append("重置账号 " + user.getUsername() + " 的登录凭据，强制下线");
     }
 

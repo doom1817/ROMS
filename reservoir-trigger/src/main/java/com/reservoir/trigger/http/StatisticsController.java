@@ -43,12 +43,12 @@ public class StatisticsController {
     }
 
     @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
-    @Operation(summary = "水库趋势统计", description = "指定水库在时间范围内的监测序列（按时间升序，水位/雨量/库容），超过1000条返回400提示缩小范围；开始与结束时间必填")
+    @Operation(summary = "水库趋势统计", description = "指定水库的监测序列（按时间升序，水位/雨量/库容）。startTime 与 endTime 可同时省略（返回最新最多 1000 条并标注 truncated/totalCount），若指定区间且超过 1000 条返回 400")
     @GetMapping("/trend")
     public ApiResponse<StatisticsTrendResponse> trend(
             @RequestParam @NotNull(message = "水库不能为空") Long reservoirId,
-            @RequestParam @NotNull(message = "开始时间不能为空") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime startTime,
-            @RequestParam @NotNull(message = "结束时间不能为空") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime endTime) {
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime startTime,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime endTime) {
         return ApiResponse.success(service.trend(reservoirId, startTime, endTime));
     }
 }

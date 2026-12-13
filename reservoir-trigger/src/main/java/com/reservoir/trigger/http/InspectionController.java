@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 巡检记录接口：登记对所有角色开放，巡检人由服务端取当前登录用户；
@@ -61,6 +62,19 @@ public class InspectionController {
         PageResult<InspectionEntity> page = service.page(reservoirId, inspectorId, status,
                 startTime, endTime, Math.max(1, current), Math.min(Math.max(1, size), 100), user);
         return ApiResponse.success(ApiAssemblers.toPage(page, ApiAssemblers::toInspectionResponse));
+    }
+
+    @Operation(summary = "按工程分区查询近期巡检", description = "按水库与检查项分区（坝体坝坡/泄水建筑物/库岸边坡/周边排水通道）一次返回含该分区检查项的近期巡检，避免 N+1 查询；INSPECTOR 仅返回本人记录")
+    @GetMapping("/by-zone")
+    public ApiResponse<List<InspectionResponse>> listByZone(
+            @RequestParam Long reservoirId,
+            @RequestParam String itemType,
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestAttribute(AuthInterceptor.ATTR_LOGIN_USER) LoginUser user) {
+        List<InspectionResponse> list = service.recentByZone(reservoirId, itemType, limit, user).stream()
+                .map(z -> ApiAssemblers.toInspectionResponse(z.inspection(), z.items()))
+                .toList();
+        return ApiResponse.success(list);
     }
 
     @Operation(summary = "巡检详情", description = "返回记录及检查项明细；INSPECTOR 访问他人记录按不存在返回 404")

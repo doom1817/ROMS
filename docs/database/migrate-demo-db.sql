@@ -224,6 +224,21 @@ CALL migrate_v21_p2();
 DROP PROCEDURE IF EXISTS migrate_v21_p2;
 
 -- -------------------------------------------------------------------
+-- 6. 持久化登录令牌表（重启不丢会话，支持按用户即时撤销）
+-- -------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_user_token (
+    token VARCHAR(64) PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    username VARCHAR(50) NOT NULL,
+    real_name VARCHAR(50),
+    role_code VARCHAR(30) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_token_user_id (user_id),
+    INDEX idx_token_expires (expires_at)
+) ENGINE=InnoDB COMMENT='用户登录令牌表';
+
+-- -------------------------------------------------------------------
 -- 执行结果核对
 -- -------------------------------------------------------------------
 SELECT '--- 表清单 ---' AS section;

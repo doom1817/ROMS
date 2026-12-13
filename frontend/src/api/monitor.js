@@ -24,6 +24,11 @@ export function deleteMonitorData(id) {
   return request.delete(`/monitor-data/${id}`)
 }
 
+/** 逻辑作废监测数据（必须传 { reason }，同事务删除未处理预警） */
+export function voidMonitorData(id, data) {
+  return request.post(`/monitor-data/${id}/void`, data)
+}
+
 // 导入/导出走二进制流或需要带文件名，响应由 request.js 的 Blob 分支直接返回
 export function importMonitorData(file) {
   const form = new FormData()

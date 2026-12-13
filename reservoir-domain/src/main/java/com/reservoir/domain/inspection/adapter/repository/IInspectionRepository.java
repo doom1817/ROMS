@@ -23,4 +23,11 @@ public interface IInspectionRepository {
 
     /** 某巡检人提交的记录数，删除用户前做关联检查 */
     long countByInspectorId(Long inspectorId);
+
+    /** 按水库与工程分区（inspection_item.item_type）一次查询近期有效巡检，避免 N+1 */
+    List<InspectionEntity> findRecentByReservoirAndItemType(Long reservoirId, String itemType,
+                                                            Long inspectorId, int limit);
+
+    /** 批量按巡检 ID 集合与可选分区类型读取检查项明细 */
+    List<InspectionItemEntity> findItemsByInspectionIds(List<Long> inspectionIds, String itemType);
 }

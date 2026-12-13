@@ -1,7 +1,4 @@
-/* 全局基础层：字体、画布底色、浏览器默认面的主题化，
-   以及 Element Plus 组件的统一收敛（避免每个页面各写一份 :deep 覆盖）。
-
-   视觉要点：纸张画布承载数据，玻璃与光感只标识层级和当前动作。 */
+/* Watershed Atlas 全局基础层：画布、浏览器原生面主题化与 Element Plus 全局收敛。 */
 
 html,
 body,
@@ -14,38 +11,56 @@ body,
 body {
   font-family: var(--app-font);
   font-size: var(--app-font-body);
-  line-height: 1.6;
+  line-height: 1.55;
+  letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
-  background-color: var(--el-bg-color-page);
-  color: var(--el-text-color-primary);
-  caret-color: var(--el-color-primary);
+  background-color: var(--stone-canvas);
+  color: var(--atlas-ink);
+  caret-color: var(--basin-green);
   overflow: hidden;
 }
 
-/* 浏览器自带的选区/滚动条/焦点表现不属于任何设计系统，统一从调色板取色 */
 ::selection {
-  background: var(--el-color-primary-light-9);
-  color: var(--app-text-900);
+  background: var(--water-mist);
+  color: var(--atlas-ink);
 }
 
+a {
+  color: var(--water-teal-text);
+  text-underline-offset: 3px;
+}
+
+/* 统一键盘焦点环；避免 Element Plus 内嵌 input 出现双重焦点框 */
 a:focus-visible,
-.el-menu-item:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible,
 .el-button:focus-visible,
-.el-dropdown:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
+.el-dropdown:focus-visible,
+.el-radio-button__original-radio:focus-visible + .el-radio-button__inner {
+  outline: none;
+  box-shadow: var(--app-focus-ring);
 }
 
-/* 细滚动条：轨道透明，滑块悬停加深。Element Plus 自带的 el-scrollbar
-   使用 scrollbar-width: none，类选择器优先级高于通配符，不受影响。 */
+.el-input__inner:focus-visible,
+.el-textarea__inner:focus-visible,
+.el-select__input:focus-visible {
+  outline: none;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--water-teal) inset, var(--app-focus-ring);
+}
+
+/* 克制滚动条 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--el-border-color) transparent;
+  scrollbar-color: var(--contour-line) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track,
@@ -54,118 +69,73 @@ a:focus-visible,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--el-border-color);
+  background: var(--contour-line);
   background-clip: content-box;
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--el-text-color-placeholder);
+  background: var(--atlas-ink-faint);
   background-clip: content-box;
 }
 
-/* ---- 表面：矿物工作面保持安静（DESIGN §2/§13） ---- */
-/* 卡片不依赖玻璃：近不透明 Surface + 江水青微染细边界 + 极轻阴影，
-   玻璃只留给顶栏、有界筛选条、抽屉 scrim 与高价值选中面。 */
+/* ---- 纸面工作容器：平坦、1px 细边界，无装饰阴影 ---- */
 .el-card {
-  border: 1px solid var(--app-border-fine);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow-resting);
-  transition:
-    border-color var(--app-duration) var(--app-ease),
-    box-shadow var(--app-duration) var(--app-ease);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-md);
+  background: var(--paper-surface);
+  box-shadow: none;
 }
 
 .el-card.is-never-shadow {
-  box-shadow: var(--app-shadow-resting);
+  box-shadow: none;
 }
 
 .el-card__header {
-  padding: var(--app-space-4) var(--app-space-5);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: var(--app-space-3) var(--app-space-5);
+  border-bottom: 1px solid var(--contour-line-light);
   font-size: var(--app-font-title);
   font-weight: 600;
+  color: var(--atlas-ink);
 }
 
 .el-card__body {
-  padding: var(--app-space-5);
+  padding: var(--app-space-4) var(--app-space-5);
 }
 
-/* ---- 按钮：动作拥有短促位移与光晕，尺寸始终稳定 ---- */
+/* ---- 按钮：克制林地绿主操作，无霓虹光晕 ---- */
 .el-button {
   font-weight: 500;
+  border-radius: var(--app-radius-sm);
   transition:
-    background-color var(--app-duration) var(--app-ease),
-    border-color var(--app-duration) var(--app-ease),
-    color var(--app-duration) var(--app-ease),
-    box-shadow var(--app-duration) var(--app-ease),
-    transform var(--app-duration-fast) var(--app-ease);
+    background-color var(--app-duration-fast) var(--app-ease),
+    border-color var(--app-duration-fast) var(--app-ease),
+    color var(--app-duration-fast) var(--app-ease);
 }
 
-.el-button:not(.is-disabled):active {
-  transform: translateY(1px) scale(0.985);
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  background-color: var(--basin-green);
+  border-color: var(--basin-green);
+  color: #FFFFFF;
 }
 
-/* 水力主按钮：悬停抬升 1px + 钴蓝光晕；按压在下方 :active 中下沉。配色取自 DESIGN.md 春泉钴蓝 */
-.el-button--primary:not(.is-link):not(.is-text) {
-  position: relative;
-  overflow: hidden;
-  box-shadow: 0 4px 14px rgba(30, 107, 255, 0.25);
+.el-button--primary:not(.is-disabled):not(.is-link):not(.is-text):not(.is-plain):hover {
+  background-color: var(--basin-green-hover);
+  border-color: var(--basin-green-hover);
 }
 
-.el-button--primary:not(.is-disabled):not(.is-link):not(.is-text):hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(30, 107, 255, 0.3);
-}
-
-/* 水波由应用级事件助手（main.js）写入 --hydraulic-x/--hydraulic-y，
-   统一全站主按钮，页面不得各写 click handler（DESIGN §14）。
-   伪元素非交互、位于文字之下，不延迟/不重复/不取消原始点击。 */
-.el-button--primary > span {
-  position: relative;
-  z-index: 1;
-}
-
-.el-button--primary.is-hydraulic::after {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  left: var(--hydraulic-x, 50%);
-  top: var(--hydraulic-y, 50%);
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.34);
-  transform: scale(0);
-  animation: hydraulic-ripple var(--app-duration) ease-out forwards;
-  pointer-events: none;
-}
-
-@keyframes hydraulic-ripple {
-  to {
-    transform: scale(26);
-    opacity: 0;
-  }
-}
-
-.el-button.is-round {
-  border-radius: var(--app-radius-md);
-}
-
-/* 表格内低风险操作用文字按钮，不扩大成彩色按钮组 */
 .el-button.is-link {
   font-weight: 500;
 }
 
-/* ---- 表格（DESIGN §8 工业数据表契约，仅改呈现，不改数据/排序/固定/权限） ---- */
+/* ---- 数据表格：纸面清晰度 + 不透明固定列 ---- */
 .el-table {
-  --el-table-header-bg-color: var(--app-canvas);
-  --el-table-header-text-color: var(--app-text-900);
+  --el-table-header-bg-color: var(--paper-subtle);
+  --el-table-header-text-color: var(--atlas-ink-regular);
   --el-table-border-color: transparent;
   background: transparent;
+  color: var(--atlas-ink-regular);
 }
 
 .el-table tr,
@@ -173,128 +143,161 @@ a:focus-visible,
   background-color: transparent;
 }
 
-/* 表头：矿物画布底 + Ink Strong 12px/600，无装饰字距；下边界 1px 江水青低透明 */
 .el-table th.el-table__cell {
-  background-color: var(--app-canvas);
-  color: var(--app-text-900);
-  font-size: 12px;
+  background-color: var(--paper-subtle);
+  color: var(--atlas-ink-muted);
+  font-size: var(--app-font-label);
   font-weight: 600;
   letter-spacing: 0;
-  border-bottom: 1px solid rgba(8, 125, 128, 0.22);
+  border-bottom: 1px solid var(--contour-line);
 }
 
-/* 表体分隔线比表头边界更弱，避免电子表格式的重网格 */
 .el-table td.el-table__cell {
-  border-bottom-color: var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--contour-line-light);
 }
 
 .el-table .cell {
   line-height: 1.5;
 }
 
-.el-table__body tr > td.el-table__cell {
-  transition: background-color var(--app-duration-fast) ease;
-}
-
-/* 行悬停：自左向右的方向性状态层（江水青 → 钴蓝微染），不靠实心色块 */
 .el-table__body tr:hover > td.el-table__cell {
-  background: linear-gradient(90deg, rgba(8, 125, 128, 0.08) 0%, rgba(30, 107, 255, 0.02) 100%) !important;
+  background-color: var(--app-row-hover-solid) !important;
 }
 
-/* 固定列必须是不透明匹配面，横向滚动时内容不得透出 */
+.el-table__body tr.current-row > td.el-table__cell {
+  background-color: var(--water-mist) !important;
+}
+
 .el-table td.el-table-fixed-column--left,
 .el-table td.el-table-fixed-column--right {
-  background-color: var(--app-surface);
+  background-color: var(--paper-surface) !important;
+  z-index: 4;
 }
 
 .el-table th.el-table-fixed-column--left,
 .el-table th.el-table-fixed-column--right {
-  background-color: var(--app-canvas);
+  background-color: var(--paper-subtle) !important;
+  z-index: 5;
 }
 
-/* 固定列悬停仍保持不透明，避免滚动态下透出后方内容 */
+.el-table .el-table-fixed-column--right.is-first-column::before {
+  box-shadow: -6px 0 10px -6px rgba(23, 41, 35, 0.16);
+}
+
 .el-table__body tr:hover > td.el-table-fixed-column--left,
 .el-table__body tr:hover > td.el-table-fixed-column--right {
-  background: var(--app-row-hover-solid) !important;
+  background-color: var(--app-row-hover-solid) !important;
+}
+
+.el-table__body tr.current-row > td.el-table-fixed-column--left,
+.el-table__body tr.current-row > td.el-table-fixed-column--right {
+  background-color: var(--water-mist) !important;
+}
+
+@media (max-width: 640px) {
+  .el-table .el-table-fixed-column--left,
+  .el-table .el-table-fixed-column--right {
+    position: static !important;
+  }
 }
 
 .el-table__inner-wrapper::before {
-  background-color: var(--el-border-color-lighter);
+  background-color: var(--contour-line-light);
 }
 
-/* 空态需要呼吸空间，默认 60px 会把引导文案挤扁 */
 .el-table__empty-block {
   min-height: 180px;
 }
 
-/* 有界加载遮罩：保留表格footprint，仅在高价值遮罩上允许极轻模糊（DESIGN §8） */
 .el-loading-mask {
-  background-color: rgba(244, 246, 243, 0.72);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: rgba(243, 245, 244, 0.78);
 }
 
-/* ---- 弹窗：临时覆盖层采用矿物 Surface + 实测 scrim，不用装饰性模糊（DESIGN §10/§13） ---- */
+/* ---- 弹窗与抽屉：阴影仅表达浮层 ---- */
 .el-overlay {
-  background-color: rgba(18, 59, 61, 0.38);
+  background-color: rgba(19, 32, 28, 0.34);
 }
 
 .el-dialog {
-  border: 1px solid var(--app-border-fine);
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-md);
+  background: var(--paper-surface);
   box-shadow: var(--app-shadow-overlay);
-  /* 弹窗宽度由 Element Plus 的行内 `--el-dialog-width` 变量给出（页面可传固定值）。
-     max-width 始终优先于 width，因此在窄屏把固定宽弹窗收进视口，
-     使底部操作在 390px 仍然可达（DESIGN §7/§15）；页面无需各写响应式宽度。 */
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
 }
 
-/* 右上关闭按钮为绝对定位，为标题/自定义头部预留右侧空间，避免重叠 */
 .el-dialog__header {
   margin-right: 0;
-  padding-right: 44px;
-  padding-bottom: var(--app-space-3);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: var(--app-space-4) 44px var(--app-space-3) var(--app-space-5);
+  border-bottom: 1px solid var(--contour-line-light);
 }
 
 .el-dialog__title {
-  font-size: var(--app-font-title);
+  font-size: var(--app-font-section);
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: var(--atlas-ink);
 }
 
 .el-dialog__body {
   padding: var(--app-space-5);
 }
 
-/* 底部操作右对齐，主操作在最右 */
 .el-dialog__footer {
-  padding: var(--app-space-4) var(--app-space-5);
-  border-top: 1px solid var(--el-border-color-lighter);
+  padding: var(--app-space-3) var(--app-space-5);
+  border-top: 1px solid var(--contour-line-light);
 }
 
-/* ---- 消息、标签、提示：与卡片同一档圆角 ---- */
-.el-message,
-.el-alert {
-  border-radius: var(--app-radius-md);
+.el-drawer {
+  background: var(--paper-surface);
+  box-shadow: var(--app-shadow-inspector);
 }
 
+/* ---- 状态标签：利落微圆角标签，去掉多余胶囊膨胀感 ---- */
 .el-tag {
-  border-radius: var(--app-radius-sm);
+  border-radius: 3px;
   font-weight: 500;
-}
-
-/* 状态标签统一浅底深字，避免大面积实心高饱和 */
-.el-tag:not(.el-tag--dark) {
   border-color: transparent;
+  transition: none !important;
+  animation: none !important;
 }
 
-/* ---- 表单：错误与禁用状态保留可读对比度 ---- */
+.el-tag.is-plain,
+.el-tag--plain {
+  border-color: var(--contour-line);
+  background-color: var(--paper-subtle);
+  color: var(--atlas-ink-regular);
+}
+
+.el-tag--success:not(.el-tag--dark) {
+  background-color: var(--status-success-bg);
+  color: var(--status-success-text);
+}
+
+.el-tag--warning:not(.el-tag--dark) {
+  background-color: var(--status-attention-bg);
+  color: var(--status-attention-text);
+}
+
+.el-tag--danger:not(.el-tag--dark) {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger-text);
+}
+
+.el-tag--info:not(.el-tag--dark) {
+  background-color: var(--status-neutral-bg);
+  color: var(--status-neutral);
+}
+
+.el-tag--primary:not(.el-tag--dark) {
+  background-color: var(--water-mist);
+  color: var(--water-teal-text);
+}
+
+/* ---- 表单与分段控件 ---- */
 .el-form-item__label {
   font-weight: 500;
-  color: var(--el-text-color-regular);
+  color: var(--atlas-ink-regular);
 }
 
 .el-form-item__error {
@@ -304,18 +307,21 @@ a:focus-visible,
 .el-input__wrapper,
 .el-select__wrapper,
 .el-textarea__inner {
-  transition:
-    box-shadow var(--app-duration) var(--app-ease),
-    background-color var(--app-duration) var(--app-ease);
+  background-color: var(--paper-surface);
+  transition: box-shadow var(--app-duration-fast) var(--app-ease);
 }
 
 .el-input__wrapper.is-focus,
 .el-select__wrapper.is-focused,
 .el-textarea__inner:focus {
-  box-shadow: var(--app-focus-ring), 0 0 0 1px var(--el-color-primary) inset !important;
+  box-shadow: 0 0 0 1px var(--basin-green) inset, 0 0 0 3px rgba(31, 61, 52, 0.12) !important;
 }
 
-/* ---- 分页：表格下方的次级操作，弱化存在感 ---- */
+.el-message,
+.el-alert {
+  border-radius: var(--app-radius-md);
+}
+
 .el-pagination {
   --el-pagination-font-size: var(--app-font-label);
   font-weight: 500;

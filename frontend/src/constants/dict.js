@@ -46,6 +46,12 @@ export const HAZARD_PROCESS_STATUS_TAG = {
 // ---- 预警类型（水位趋势提示为通道二：尚未越限但按趋势可能临近）----
 export const WARNING_TYPE_OPTIONS = ['水位预警', '雨量预警', '水位趋势提示']
 
+export const WARNING_TYPE_TAG = {
+  水位预警: 'danger',
+  雨量预警: 'warning',
+  水位趋势提示: 'info',
+}
+
 // ---- 预警等级（水位超警戒为严重，雨量超预警值为一般，趋势提示为提示）----
 export const WARNING_LEVEL_TAG = {
   严重: 'danger',
@@ -77,4 +83,56 @@ export const ROLE_NAMES = {
   ADMIN: '系统管理员',
   MANAGER: '水库管理员',
   INSPECTOR: '巡检人员',
+}
+
+// ---- 水位趋势风险分级（D-1，与 TrendHintVO.riskLevel 逐字一致） ----
+export const TREND_RISK_LEVEL_TEXT = {
+  HIGH_CONFIDENCE: '高置信度趋势提示',
+  GENERAL: '一般趋势提示',
+  WATCH: '观察提示（未落库）',
+  NONE: '无越限风险',
+}
+
+export const TREND_RISK_LEVEL_TAG = {
+  HIGH_CONFIDENCE: 'danger',
+  GENERAL: 'warning',
+  WATCH: 'warning',
+  NONE: 'info',
+}
+
+// ---- 隐患来源（P2-1，与 hazard_record.source_type 逐字一致） ----
+export const HAZARD_SOURCE_TEXT = {
+  MANUAL: '人工上报',
+  WARNING: '预警转入',
+  INSPECTION: '巡检转入',
+}
+
+export const HAZARD_SOURCE_TAG = {
+  MANUAL: 'info',
+  WARNING: 'warning',
+  INSPECTION: 'primary',
+}
+
+// ---- 操作日志目标类型 ----
+export const LOG_TARGET_TYPE_OPTIONS = [
+  { value: 'HAZARD', label: '隐患' },
+  { value: 'WARNING', label: '预警' },
+  { value: 'INSPECTION', label: '巡检' },
+  { value: 'MONITOR_DATA', label: '监测数据' },
+  { value: 'EQUIPMENT', label: '设备' },
+  { value: 'MAINTENANCE', label: '设备维修' },
+  { value: 'RESERVOIR', label: '水库档案' },
+  { value: 'SYS_USER', label: '系统用户' },
+  { value: 'AI_QUERY', label: 'AI 问答' },
+]
+
+// ---- AI 问答 7 个只读函数中文名映射 ----
+export const AI_FUNCTION_LABELS = {
+  get_reservoir_overview: '水库运行概况',
+  get_recent_monitor_data: '近期监测明细',
+  get_trend_hint: '水位趋势外推',
+  get_active_warnings: '未处理预警',
+  get_open_hazards: '未闭环隐患',
+  get_recent_inspections: '近期巡检记录',
+  get_equipment_status: '设备健康状态',
 }

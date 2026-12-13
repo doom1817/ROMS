@@ -2,6 +2,7 @@ package com.reservoir.trigger.http;
 
 import com.reservoir.api.dto.PasswordResetRequest;
 import com.reservoir.api.dto.UserCreateRequest;
+import com.reservoir.api.dto.UserOptionResponse;
 import com.reservoir.api.dto.UserResponse;
 import com.reservoir.api.dto.UserUpdateRequest;
 import com.reservoir.application.service.UserAppService;
@@ -38,6 +39,13 @@ public class UserController {
 
     public UserController(UserAppService userAppService) {
         this.userAppService = userAppService;
+    }
+
+    @Operation(summary = "启用员工选项", description = "供 ADMIN/MANAGER 下拉选择责任人或筛选人员，仅返回启用账号且不含手机号")
+    @GetMapping("/options")
+    @RequireRoles({RoleCodes.ADMIN, RoleCodes.MANAGER})
+    public ApiResponse<List<UserOptionResponse>> options() {
+        return ApiResponse.success(userAppService.listEnabledOptions());
     }
 
     @Operation(summary = "用户列表", description = "需要 ADMIN 角色；不返回密码摘要")

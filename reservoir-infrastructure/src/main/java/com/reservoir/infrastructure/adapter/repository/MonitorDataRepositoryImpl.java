@@ -137,6 +137,22 @@ public class MonitorDataRepositoryImpl implements IMonitorDataRepository {
         return mapper.selectList(w).stream().map(this::toEntity).toList();
     }
 
+    @Override
+    public List<MonitorDataEntity> findLatestTrend(Long reservoirId, int limit) {
+        LambdaQueryWrapper<MonitorDataPO> w = new LambdaQueryWrapper<MonitorDataPO>()
+                .eq(MonitorDataPO::getVoided, false)
+                .eq(MonitorDataPO::getReservoirId, reservoirId)
+                .orderByDesc(MonitorDataPO::getMonitorTime)
+                .orderByDesc(MonitorDataPO::getId)
+                .last("LIMIT " + Math.max(limit, 1));
+        List<MonitorDataPO> desc = mapper.selectList(w);
+        java.util.List<MonitorDataEntity> result = new java.util.ArrayList<>(desc.size());
+        for (int i = desc.size() - 1; i >= 0; i--) {
+            result.add(toEntity(desc.get(i)));
+        }
+        return result;
+    }
+
     private BigDecimal toDecimal(Object value) {
         if (value == null) {
             return BigDecimal.ZERO;

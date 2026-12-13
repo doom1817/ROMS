@@ -50,7 +50,7 @@ class MonitorCsvIntegrationTest {
     static final String PASSWORD_HASH = "$2a$10$tI.ko8eR/baqKJ4l3LRvD.y7mpuX1Zhw8fMiXNrzPQ4.qejDw5xqO";
 
     private static final String HEADER =
-            "\uFEFFreservoirName,monitorTime,waterLevel,rainfall,storageCapacity,dataSource,remark\r\n";
+            "\uFEFF水库名称,监测时间,水位(m),雨量(mm),库容(万m³),数据来源,备注\r\n";
 
     @Autowired
     MockMvc mockMvc;
@@ -245,8 +245,9 @@ class MonitorCsvIntegrationTest {
         assertEquals((byte) 0xEF, body[0]);
         assertEquals((byte) 0xBB, body[1]);
         assertEquals((byte) 0xBF, body[2]);
-        assertTrue(csv.contains("reservoirName,monitorTime,waterLevel,rainfall,storageCapacity,dataSource,remark"));
+        assertTrue(csv.contains("水库名称,监测时间,水位(m),雨量(mm),库容(万m³),数据来源,备注,监测状态"));
         assertTrue(csv.contains("导出验收水库"));
+        assertTrue(csv.contains(",正常"));
         // 白名单：任何响应都不得出现密码或摘要字段
         assertFalse(csv.toLowerCase().contains("password"));
         assertFalse(csv.toLowerCase().contains("hash"));

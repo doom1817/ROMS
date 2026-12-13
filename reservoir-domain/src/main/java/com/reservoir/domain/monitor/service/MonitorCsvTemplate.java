@@ -13,7 +13,9 @@ import java.util.Map;
 /**
  * 监测数据导入的模板定义与逐行校验规则。纯领域规则，不依赖 Spring、不触仓储。
  *
- * <p>模板 7 列，顺序固定；导出也用同一套列序，因此"导出 → 改 → 导回"可以直接闭环。</p>
+ * <p>模板采用易读中文表头（7 列），顺序固定；导出在相同 7 列基础上末尾附带只读「监测状态」列，
+ * 导入时自动兼容 7 列中文模板、8 列导出文件（忽略末尾状态列）以及旧版 7 列英文表头，
+ * 因此“导出 → 修改 → 导回”可直接闭环。</p>
  *
  * <p>行级错误共 7 类：
  * <ol>
@@ -28,8 +30,18 @@ import java.util.Map;
  */
 public final class MonitorCsvTemplate {
 
-    /** 模板列名，顺序即文件列序 */
+    /** 导入模板标准中文表头（7 列，顺序即文件列序：基础标识 → 水文指标 → 记录说明） */
     public static final List<String> HEADER = List.of(
+            "水库名称", "监测时间", "水位(m)", "雨量(mm)",
+            "库容(万m³)", "数据来源", "备注");
+
+    /** 导出文件中文表头（8 列，在前 7 列基础上补充只读「监测状态」，便于人工阅览） */
+    public static final List<String> EXPORT_HEADER = List.of(
+            "水库名称", "监测时间", "水位(m)", "雨量(mm)",
+            "库容(万m³)", "数据来源", "备注", "监测状态");
+
+    /** 旧版英文表头（仅导入向后兼容，不再用于导出和模板下载） */
+    public static final List<String> LEGACY_HEADER = List.of(
             "reservoirName", "monitorTime", "waterLevel", "rainfall",
             "storageCapacity", "dataSource", "remark");
 
@@ -61,18 +73,52 @@ public final class MonitorCsvTemplate {
         return LocalDateTime.parse(text, TIME_FORMATTER);
     }
 
-    /** 表头是否与模板一致：列数、列名、顺序全部要匹配，大小写不敏感 */
+    /**
+     * 表头是否与模板一致：支持 7 列中文模板、8 列中文导出文件（含末尾「监测状态」列）
+     * 以及旧版 7 列英文表头，大小写不敏感。
+     */
     public static boolean isExpectedHeader(List<String> header) {
-        if (header == null || header.size() != HEADER.size()) {
+        return matchesHeader(header, HEADER)
+                || matchesHeader(header, EXPORT_HEADER)
+                || matchesHeader(header, LEGACY_HEADER);
+    }
+
+    /** 是否为带「监测状态」只读列的 8 列导出表头 */
+    public static boolean isExportHeader(List<String> header) {
+        return matchesHeader(header, EXPORT_HEADER);
+    }
+
+    private static boolean matchesHeader(List<String> actual, List<String> expected) {
+        if (actual == null || actual.size() != expected.size()) {
             return false;
         }
-        for (int i = 0; i < HEADER.size(); i++) {
-            String cell = header.get(i) == null ? "" : header.get(i).trim();
-            if (!HEADER.get(i).equalsIgnoreCase(cell)) {
+        for (int i = 0; i < expected.size(); i++) {
+            String cell = actual.get(i) == null ? "" : actual.get(i).trim();
+            if (!expected.get(i).equalsIgnoreCase(cell)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * 计算单条监测记录的可读状态文案，供导出 CSV 的「监测状态」列使用。
+     * 判定口径与 {@link WarningRule} 一致：等于阈值即算超限。
+     */
+    public static String evaluateStatusLabel(BigDecimal waterLevel, BigDecimal warningWaterLevel,
+                                             BigDecimal rainfall, BigDecimal warningRainfall) {
+        boolean waterOver = exceeds(waterLevel, warningWaterLevel);
+        boolean rainOver = exceeds(rainfall, warningRainfall);
+        if (waterOver && rainOver) {
+            return "水位与雨量超限";
+        }
+        if (waterOver) {
+            return "水位超警戒";
+        }
+        if (rainOver) {
+            return "雨量超预警";
+        }
+        return "正常";
     }
 
     public static boolean isBlankRow(List<String> cells) {

@@ -101,6 +101,31 @@ public class InspectionAppService {
         return inspectionRepository.findItems(inspectionId);
     }
 
+    /** 按水库与工程分区（inspection_item.item_type）一次批量查询近期巡检及该分区明细，消除 N+1 */
+    public List<ZoneInspection> recentByZone(Long reservoirId, String itemType, int limit, LoginUser viewer) {
+        requireReservoir(reservoirId);
+        if (itemType == null || !InspectionItems.ITEM_TYPES.contains(itemType)) {
+            throw new BusinessException(400, "工程分区只允许：" + String.join("、", InspectionItems.ITEM_TYPES));
+        }
+        int safeLimit = Math.min(Math.max(limit, 1), 30);
+        Long effectiveInspectorId = isInspector(viewer) ? viewer.id() : null;
+        List<InspectionEntity> inspections = inspectionRepository.findRecentByReservoirAndItemType(
+                reservoirId, itemType, effectiveInspectorId, safeLimit);
+        if (inspections.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = inspections.stream().map(InspectionEntity::getId).toList();
+        java.util.Map<Long, List<InspectionItemEntity>> grouped = inspectionRepository
+                .findItemsByInspectionIds(ids, itemType).stream()
+                .collect(java.util.stream.Collectors.groupingBy(InspectionItemEntity::getInspectionId));
+        return inspections.stream()
+                .map(insp -> new ZoneInspection(insp, grouped.getOrDefault(insp.getId(), List.of())))
+                .toList();
+    }
+
+    public record ZoneInspection(InspectionEntity inspection, List<InspectionItemEntity> items) {
+    }
+
     @Transactional
     @OperationLog(module = "巡检", action = "上报", targetType = "INSPECTION", targetIdSpel = "#result.id")
     public InspectionEntity create(InspectionCreateRequest request, LoginUser inspector) {

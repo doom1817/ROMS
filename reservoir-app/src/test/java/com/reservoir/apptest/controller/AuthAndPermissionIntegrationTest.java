@@ -230,4 +230,39 @@ class AuthAndPermissionIntegrationTest {
                 .findFirst().orElseThrow();
         assertEquals(inspectorId, saved.getInspectorId());
     }
+
+    @Test
+    void shouldAllowManagerAndAdminToQueryEnabledUserOptionsButForbidInspector() throws Exception {
+        createUser("opt_manager", 2L);
+        createUser("opt_inspector", 3L);
+        Long disabledId = createUser("opt_disabled", 3L);
+        SysUserPO disabled = userMapper.selectById(disabledId);
+        disabled.setStatus(0);
+        userMapper.updateById(disabled);
+
+        // MANAGER 允许拉取启用员工精简选项（不含停用账号、不含 phone/passwordHash）
+        String managerToken = login("opt_manager");
+        MvcResult result = mockMvc.perform(get("/users/options").header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertFalse(body.contains("opt_disabled"));
+        assertFalse(body.contains("\"phone\""));
+        assertFalse(body.contains("passwordHash"));
+        JsonNode data = objectMapper.readTree(body).path("data");
+        boolean foundInspector = false;
+        for (JsonNode item : data) {
+            if ("opt_inspector".equals(item.path("username").asText())) {
+                foundInspector = true;
+                assertEquals("INSPECTOR", item.path("roleCode").asText());
+                assertNotNull(item.path("roleName").asText());
+            }
+        }
+        assertEquals(true, foundInspector);
+
+        // INSPECTOR 无权访问员工选项列表
+        String inspectorToken = login("opt_inspector");
+        mockMvc.perform(get("/users/options").header("Authorization", "Bearer " + inspectorToken))
+                .andExpect(status().isForbidden());
+    }
 }

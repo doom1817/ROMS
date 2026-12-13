@@ -61,8 +61,18 @@ public class StatisticsAppService {
         if (reservoirRepository.findById(reservoirId).isEmpty()) {
             throw new BusinessException(404, "水库不存在");
         }
-        if (startTime == null || endTime == null) {
-            throw new BusinessException(400, "趋势统计必须指定开始与结束时间");
+        // 只传一侧时间视为参数不完整；两侧都省略则按「全部时段」返回最新 1000 个测点并标注截断
+        if ((startTime == null) != (endTime == null)) {
+            throw new BusinessException(400, "请求参数缺失或格式不正确");
+        }
+        if (startTime == null) {
+            long total = monitorRepository.countPage(reservoirId, null, null);
+            List<MonitorDataEntity> data = monitorRepository.findLatestTrend(reservoirId, MAX_TREND_POINTS);
+            List<StatisticsTrendResponse.TrendPoint> points = toTrendPoints(data);
+            LocalDateTime actualStart = points.isEmpty() ? null : points.get(0).time();
+            LocalDateTime actualEnd = points.isEmpty() ? null : points.get(points.size() - 1).time();
+            return new StatisticsTrendResponse(
+                    reservoirId, actualStart, actualEnd, points, total > MAX_TREND_POINTS, total);
         }
         if (startTime.isAfter(endTime)) {
             throw new BusinessException(400, "开始时间不能晚于结束时间");
@@ -73,11 +83,15 @@ public class StatisticsAppService {
             throw new BusinessException(400,
                     "时间范围内监测数据超过1000条，请缩小时间范围");
         }
-        List<StatisticsTrendResponse.TrendPoint> points = data.stream()
+        List<StatisticsTrendResponse.TrendPoint> points = toTrendPoints(data);
+        return new StatisticsTrendResponse(reservoirId, startTime, endTime, points, false, points.size());
+    }
+
+    private List<StatisticsTrendResponse.TrendPoint> toTrendPoints(List<MonitorDataEntity> data) {
+        return data.stream()
                 .map(item -> new StatisticsTrendResponse.TrendPoint(
                         item.getMonitorTime(), item.getWaterLevel(),
                         item.getRainfall(), item.getStorageCapacity()))
                 .toList();
-        return new StatisticsTrendResponse(reservoirId, startTime, endTime, points);
     }
 }

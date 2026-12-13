@@ -18,11 +18,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.Collator;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -79,10 +82,12 @@ public class MonitorCsvAppService {
         if (rows.isEmpty()) {
             throw new BusinessException(400, "CSV 文件为空，请下载模板后填写");
         }
-        if (!MonitorCsvTemplate.isExpectedHeader(rows.get(0))) {
+        List<String> headerRow = rows.get(0);
+        if (!MonitorCsvTemplate.isExpectedHeader(headerRow)) {
             throw new BusinessException(400, "表头与模板不一致，应为："
                     + String.join(",", MonitorCsvTemplate.HEADER) + "，请下载模板后填写");
         }
+        boolean hasExportStatusCol = MonitorCsvTemplate.isExportHeader(headerRow);
         List<List<String>> dataRows = rows.subList(1, rows.size());
         if (dataRows.isEmpty()) {
             throw new BusinessException(400, "CSV 只有表头没有数据行，请填写后再导入");
@@ -120,7 +125,11 @@ public class MonitorCsvAppService {
                 blankRowCount++;
                 continue;
             }
-            ImportRowResult result = MonitorCsvTemplate.validate(cells, knownNames, thresholds, now);
+            // 若导入的是 8 列导出文件，自动剥离末尾只读「监测状态」列后复用 7 列校验规则
+            List<String> normalizedCells = (hasExportStatusCol && cells.size() == MonitorCsvTemplate.EXPORT_HEADER.size())
+                    ? cells.subList(0, MonitorCsvTemplate.HEADER.size())
+                    : cells;
+            ImportRowResult result = MonitorCsvTemplate.validate(normalizedCells, knownNames, thresholds, now);
             String message = result.errorMessage();
             if (result.success()) {
                 ReservoirEntity reservoir = reservoirByName.get(result.monitorData().reservoirName());
@@ -160,39 +169,62 @@ public class MonitorCsvAppService {
         if (startTime != null && endTime != null && startTime.isAfter(endTime)) {
             throw new BusinessException(400, "开始时间不能晚于结束时间");
         }
-        Map<Long, String> reservoirNames = new HashMap<>();
+        Map<Long, ReservoirEntity> reservoirById = new HashMap<>();
         for (ReservoirEntity reservoir : reservoirRepository.findAll()) {
-            reservoirNames.put(reservoir.getId(), reservoir.getReservoirName());
+            reservoirById.put(reservoir.getId(), reservoir);
         }
         // 多取 1 行用于判断超限，省掉一次 count 查询
-        List<MonitorDataEntity> records = monitorRepository.findForExport(
+        List<MonitorDataEntity> rawRecords = monitorRepository.findForExport(
                 reservoirId, startTime, endTime, EXPORT_MAX_ROWS + 1);
-        if (records.size() > EXPORT_MAX_ROWS) {
+        if (rawRecords.size() > EXPORT_MAX_ROWS) {
             throw new BusinessException(400, "本次筛选结果超过 " + EXPORT_MAX_ROWS
                     + " 行，请缩小时间范围或指定水库后再导出");
         }
-        if (records.isEmpty()) {
+        if (rawRecords.isEmpty()) {
             throw new BusinessException(400, "当前筛选结果没有数据可导出");
         }
 
+        // 按水库归类排序（同一水库数据集中排列，库内按监测时间倒序），便于人工在 Excel 中查阅
+        Collator zhCollator = Collator.getInstance(Locale.CHINA);
+        List<MonitorDataEntity> records = new ArrayList<>(rawRecords);
+        records.sort(Comparator
+                .comparing((MonitorDataEntity r) -> reservoirNameOf(reservoirById, r.getReservoirId()), zhCollator)
+                .thenComparing(MonitorDataEntity::getMonitorTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(MonitorDataEntity::getId, Comparator.nullsLast(Comparator.reverseOrder())));
+
         List<List<String>> rows = new ArrayList<>(records.size());
         for (MonitorDataEntity record : records) {
+            ReservoirEntity reservoir = reservoirById.get(record.getReservoirId());
+            String statusLabel = MonitorCsvTemplate.evaluateStatusLabel(
+                    record.getWaterLevel(),
+                    reservoir == null ? null : reservoir.getWarningWaterLevel(),
+                    record.getRainfall(),
+                    reservoir == null ? null : reservoir.getWarningRainfall());
             // 字段白名单：逐列手写，绝不整实体序列化，避免日后实体新增敏感字段被顺带导出
             rows.add(List.of(
-                    reservoirNames.getOrDefault(record.getReservoirId(), ""),
+                    reservoir == null ? "" : nullToEmpty(reservoir.getReservoirName()),
                     MonitorCsvTemplate.formatTime(record.getMonitorTime()),
                     plain(record.getWaterLevel()),
                     plain(record.getRainfall()),
                     plain(record.getStorageCapacity()),
                     nullToEmpty(record.getDataSource()),
-                    nullToEmpty(record.getRemark())));
+                    nullToEmpty(record.getRemark()),
+                    statusLabel));
         }
         OperationLogContext.append("导出监测数据 " + records.size() + " 行，筛选条件：水库 "
                 + (reservoirId == null ? "全部"
-                : reservoirNames.getOrDefault(reservoirId, String.valueOf(reservoirId)))
+                : reservoirNameOf(reservoirById, reservoirId))
                 + "，时间 " + (startTime == null ? "不限" : startTime)
                 + " ~ " + (endTime == null ? "不限" : endTime));
-        return UTF8_BOM + CsvCodec.write(MonitorCsvTemplate.HEADER, rows);
+        return UTF8_BOM + CsvCodec.write(MonitorCsvTemplate.EXPORT_HEADER, rows);
+    }
+
+    private String reservoirNameOf(Map<Long, ReservoirEntity> reservoirById, Long id) {
+        if (id == null) {
+            return "";
+        }
+        ReservoirEntity reservoir = reservoirById.get(id);
+        return reservoir == null ? String.valueOf(id) : nullToEmpty(reservoir.getReservoirName());
     }
 
     /** 导入模板：只有表头，不含示例数据，避免用户误把示例行当真实数据导入 */

@@ -73,9 +73,21 @@ class MonitorCsvDomainTest {
     @Test
     void shouldRejectHeaderWithWrongColumnOrder() {
         assertTrue(MonitorCsvTemplate.isExpectedHeader(MonitorCsvTemplate.HEADER));
-        assertFalse(MonitorCsvTemplate.isExpectedHeader(List.of("monitorTime", "reservoirName")));
+        assertTrue(MonitorCsvTemplate.isExpectedHeader(MonitorCsvTemplate.EXPORT_HEADER));
+        assertTrue(MonitorCsvTemplate.isExpectedHeader(MonitorCsvTemplate.LEGACY_HEADER));
+        assertFalse(MonitorCsvTemplate.isExpectedHeader(List.of("监测时间", "水库名称")));
         assertFalse(MonitorCsvTemplate.isExpectedHeader(
-                List.of("reservoirName", "monitorTime", "waterLevel", "rainfall", "storageCapacity", "dataSource")));
+                List.of("水库名称", "监测时间", "水位(m)", "雨量(mm)", "库容(万m³)", "数据来源")));
+    }
+
+    @Test
+    void shouldEvaluateReadableExportStatus() {
+        BigDecimal wLimit = new BigDecimal("125.00");
+        BigDecimal rLimit = new BigDecimal("50.00");
+        assertEquals("正常", MonitorCsvTemplate.evaluateStatusLabel(new BigDecimal("124.90"), wLimit, new BigDecimal("10.00"), rLimit));
+        assertEquals("水位超警戒", MonitorCsvTemplate.evaluateStatusLabel(new BigDecimal("125.00"), wLimit, new BigDecimal("10.00"), rLimit));
+        assertEquals("雨量超预警", MonitorCsvTemplate.evaluateStatusLabel(new BigDecimal("124.00"), wLimit, new BigDecimal("50.00"), rLimit));
+        assertEquals("水位与雨量超限", MonitorCsvTemplate.evaluateStatusLabel(new BigDecimal("126.00"), wLimit, new BigDecimal("60.00"), rLimit));
     }
 
     @Test

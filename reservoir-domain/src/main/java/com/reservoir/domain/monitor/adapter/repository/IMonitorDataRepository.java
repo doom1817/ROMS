@@ -39,6 +39,9 @@ public interface IMonitorDataRepository {
     List<MonitorDataEntity> findTrend(Long reservoirId, LocalDateTime startTime,
                                       LocalDateTime endTime, int limit);
 
+    /** 全时段趋势用：取该水库最新的 limit 条有效记录，按监测时间升序返回 */
+    List<MonitorDataEntity> findLatestTrend(Long reservoirId, int limit);
+
     /** 该水库最新监测时刻；无数据时为空。趋势窗口以它为右端，而非墙钟时间 */
     Optional<LocalDateTime> findLatestTime(Long reservoirId);
 

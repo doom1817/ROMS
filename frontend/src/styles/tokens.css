@@ -1,229 +1,82 @@
-/* 设计令牌：全站唯一的一层可复用取值。
-   色值严格来自 DESIGN.md《清涧与岩工 / Flow & Concrete》视觉合同，
-   DESIGN.md 为唯一事实来源，本文件只做合同调色板 → 变量 → Element Plus 的映射。
-   页面样式一律引用这里的变量，不在页面直接硬编码色值与间距。
-
-   命名沿用既有 token 名，语义按 DESIGN 合同定义：
-     --app-teal-*   = 春泉钴蓝（主操作 / 聚焦 / 选中 / 水位序列）
-     --app-blue-*   = 江水青（实时信号 / 库容序列 / 细边界 / 方向选择层）
-     --app-amber-*  = 砂砾琥珀（需关注 / 接近阈值 / 处理中）
-     --app-red-*    = 工程红（超限 / 故障 / 严重隐患 / 破坏性操作）
-     --app-green-*  = 苔原绿（仅表示正常 / 完成 / 在线 / 通过）
-     --app-nav-*    = 侧栏墨青（导航基座，向 #0D3133 加深但不黑）
-     --app-mist-*   = 矿物中性灰（文本次级 / 信息色 / 细边界） */
+/* ROMS Design System 2.1 — Cold Stone Engineering Console
+   唯一视觉令牌事实源：冷石白底色、利落 2/4/6px 几何、1px 细网格分割。
+   页面与组件一律引用本文件语义令牌，禁止在页面内硬编码色值。 */
 
 :root {
-  /* ================= 调色板（合同原始值，不在页面直接引用） ================= */
+  /* ================= 1. 核心语义调色板（冷石白 + 深松绿 + 水文青） ================= */
+  --atlas-ink: #13201C;           /* 主标题、深色工具轨底色、高对比文字 */
+  --atlas-ink-regular: #2A3833;   /* 正文、表格单元格 */
+  --atlas-ink-muted: #56645E;     /* 次级标签、说明文字、坐标轴刻度 */
+  --atlas-ink-faint: #818E88;     /* 占位符与弱化辅助符 */
+  --atlas-ink-subtle: var(--atlas-ink-faint);
 
-  /* 春泉钴蓝：主操作、聚焦环、选中态、水位序列。唯一的高饱和蓝。 */
-  --app-teal-900: #103a9e;
-  --app-teal-800: #1550c4;
-  --app-teal-700: #1e6bff; /* spring-cobalt */
-  --app-teal-600: #3e84ff;
-  --app-teal-500: #6fa0ff;
-  --app-teal-400: #a6c4ff;
-  --app-teal-300: #cfe0ff;
-  --app-teal-100: #eaf1ff;
+  --basin-green: #1F3D34;         /* 品牌主色 & 唯一实心主按钮 */
+  --basin-green-hover: #162E27;   /* 主色悬停/按下 */
+  --basin-green-soft: #E8F0EC;    /* 主色浅底 */
 
-  /* 江水青：水位/实时数据/库容序列，不承担主按钮语义 */
-  --app-blue-900: #083b3d;
-  --app-blue-800: #0b4f54; /* water-deep */
-  --app-blue-700: #07696c;
-  --app-blue-600: #087d80; /* water-river */
-  --app-blue-500: #24999b;
-  --app-blue-400: #62b7b7;
-  --app-blue-300: #a6d9d8;
-  --app-blue-100: #e7f6f5;
+  --water-teal: #2E746B;          /* 水文强调色、水位主线、选中描边 */
+  --water-teal-text: #1F5750;     /* 浅底水文青文字/链接 */
+  --water-mist: #E4EEEB;          /* 选中行、激活分段、辅助工作区轻底 */
 
-  /* 砂砾琥珀：需关注、接近阈值、处理中 */
-  --app-amber-900: #4c2800;
-  --app-amber-800: #713b00;
-  --app-amber-700: #954d00;
-  --app-amber-600: #b86714; /* sand-attention */
-  --app-amber-500: #cc7e2e;
-  --app-amber-400: #e0a05f;
-  --app-amber-300: #f0cba0;
-  --app-amber-100: #fbede0;
+  --stone-canvas: #F3F5F4;        /* 全局应用画布（冷石白） */
+  --paper-surface: #FFFFFF;       /* 主工作面（表格、面板、工单、弹窗、Inspector） */
+  --paper-subtle: #F7F9F8;        /* 表头、工具条、次级凹陷信息区 */
+  --contour-line: #DCE2DF;        /* 1px 细结构边界、网格线 */
+  --contour-line-light: #E8ECEA;  /* 表体行分隔线 */
 
-  /* 工程红：超限、故障、严重隐患、破坏性操作 */
-  --app-red-900: #4b1716;
-  --app-red-800: #6e2320;
-  --app-red-700: #922e2b;
-  --app-red-600: #c43b42; /* flood-danger */
-  --app-red-500: #d25f65;
-  --app-red-400: #e28f92;
-  --app-red-300: #f2c4c5;
-  --app-red-100: #fbeaea;
+  --info-slate: #436275;          /* 信息/分析徽标与雨量序列 */
+  --info-slate-text: #2F4959;
+  --info-slate-bg: #EEF3F6;
+  --info-slate-soft: var(--info-slate-bg);
 
-  /* 苔原绿：仅表示正常、完成、在线、通过 */
-  --app-green-900: #123021;
-  --app-green-800: #1c4833;
-  --app-green-700: #255f43;
-  --app-green-600: #2e7d5b; /* moss-success */
-  --app-green-500: #3e9070;
-  --app-green-400: #6fae8e;
-  --app-green-300: #a6cbb8;
-  --app-green-100: #e8f3ec;
+  /* 语义状态：文字与底色严格分离 */
+  --status-success: #2F6A4E;
+  --status-normal: var(--status-success);
+  --status-success-text: #22503B;
+  --status-success-bg: #EBF4EF;
 
-  /* 侧栏墨青：导航基座 */
-  --app-nav-900: #0b2e30;
-  --app-nav-800: #0d3133;
-  --app-nav-700: #123b3d; /* sidebar-ink */
-  --app-nav-600: #1a4a4c;
-  --app-nav-500: #2c5c5e;
-  --app-nav-400: #6e9091;
-  --app-nav-300: #9fb8b7; /* 侧栏次级文字 */
-  --app-nav-100: #dde9e7;
+  --status-attention: #AD6D2B;
+  --status-attention-text: #7D4A14;
+  --status-attention-bg: #FCF4EA;
+  --status-attention-soft: var(--status-attention-bg);
 
-  /* 矿物中性灰：文本次级 / 信息色 / 细边界 */
-  --app-mist-900: #20302f;
-  --app-mist-800: #3e4f4d;
-  --app-mist-700: #5a6b69;
-  --app-mist-600: #7c8c89; /* 信息色 */
-  --app-mist-500: #9daaa7;
-  --app-mist-400: #c2cbc8;
-  --app-mist-300: #dbe1dd;
-  --app-mist-100: #eef1ee;
+  --status-danger: #B3433D;
+  --status-critical: var(--status-danger);
+  --status-danger-text: #8F302B;
+  --status-danger-bg: #FDF0EF;
+  --status-critical-soft: var(--status-danger-bg);
 
-  /* 表面与文本 */
-  --app-canvas: #f4f6f3; /* mineral-canvas 应用工作背景 */
-  --app-surface: #fafcf9; /* surface 高可读工作面 / 顶栏 */
-  --app-white: #fafcf9;
-  --app-on-action: #ffffff;
-  --app-on-action-muted: rgba(255, 255, 255, 0.72);
-  --app-text-900: #173133; /* ink-strong 强文本：标题、关键数值 */
-  --app-text-700: #3a5456; /* 常规文本：正文与表格单元格 */
+  --status-neutral: #46534E;
+  --status-neutral-bg: #E7ECEA;
 
-  /* 春泉绿：当前导航标 Rail 与焦点对比描边（深底上的亮点） */
-  --app-spring: #34d399;
+  /* ================= 2. 壳体与排版刻度 ================= */
+  --atlas-rail-width: 60px;
+  --atlas-rail-bg: #13201C;
+  --atlas-rail-text: #A7B7B0;
+  --atlas-rail-text-active: #FFFFFF;
+  --atlas-rail-accent: #7CC2B8;
+  --atlas-rail-hover: rgba(255, 255, 255, 0.08);
+  --atlas-rail-active-bg: rgba(124, 194, 184, 0.16);
+  --atlas-rail-divider: rgba(255, 255, 255, 0.12);
 
-  /* 细边界：由江水青承担的克制边界（DESIGN §3），矿物面上的统一分隔材质 */
-  --app-border-fine: rgba(8, 125, 128, 0.14);
+  --atlas-context-height: 50px;
+  --atlas-topbar-height: var(--atlas-context-height);
+  --atlas-inspector-width: 392px;
 
-  /* 固定列悬停的实心状态层：横向滚动时固定列必须保持不透明（DESIGN §8），
-     这是方向性悬停渐变在固定列上的等价实心取值，不参与半透明叠加。 */
-  --app-row-hover-solid: #edf3f1;
+  --app-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* ================= Element Plus 变量映射 =================
-     组件颜色由此统一继承，页面不再各写 :deep 覆盖。 */
-
-  /* 主色：春泉钴蓝（合同唯一的高饱和蓝，承担主操作与选中态） */
-  --el-color-primary: #1e6bff;
-  --el-color-primary-light-3: #3e84ff;
-  --el-color-primary-light-5: #6fa0ff;
-  --el-color-primary-light-7: #a6c4ff;
-  --el-color-primary-light-8: #c2d6ff;
-  --el-color-primary-light-9: #eaf1ff;
-  --el-color-primary-dark-2: #1552d6;
-
-  --el-color-success: #2e7d5b;
-  --el-color-success-light-3: #3e9070;
-  --el-color-success-light-5: #6fae8e;
-  --el-color-success-light-7: #a6cbb8;
-  --el-color-success-light-8: #c8dccf;
-  --el-color-success-light-9: #e8f3ec;
-  --el-color-success-dark-2: #246548;
-
-  --el-color-warning: #b86714;
-  --el-color-warning-light-3: #cc7e2e;
-  --el-color-warning-light-5: #e0a05f;
-  --el-color-warning-light-7: #f0cba0;
-  --el-color-warning-light-8: #f7ddc1;
-  --el-color-warning-light-9: #fbede0;
-  --el-color-warning-dark-2: #9a560f;
-
-  --el-color-danger: #c43b42;
-  --el-color-danger-light-3: #d25f65;
-  --el-color-danger-light-5: #e28f92;
-  --el-color-danger-light-7: #f2c4c5;
-  --el-color-danger-light-8: #f6d6d4;
-  --el-color-danger-light-9: #fbeaea;
-  --el-color-danger-dark-2: #a93036;
-
-  /* 信息色取矿物中性灰绿，避免与主色、水文蓝争夺注意力 */
-  --el-color-info: #7c8c89;
-  --el-color-info-light-3: #93a09d;
-  --el-color-info-light-5: #b1b9b6;
-  --el-color-info-light-7: #cdd3d0;
-  --el-color-info-light-8: #dfe3e0;
-  --el-color-info-light-9: #eef1ee;
-  --el-color-info-dark-2: #5a6b69;
-
-  /* 文本与边界 */
-  --el-text-color-primary: #173133;
-  --el-text-color-regular: #3a5456;
-  --el-text-color-secondary: #637675;
-  --el-text-color-placeholder: #9daaa7;
-  --el-text-color-disabled: #bcc6c2;
-
-  --el-border-color: #d7e0de;
-  --el-border-color-light: #e3eae8;
-  --el-border-color-lighter: #edefec;
-  --el-border-color-extra-light: #f2f4f1;
-  --el-border-color-dark: #b9c6c3;
-  --el-border-color-darker: #97a8a5;
-
-  --el-fill-color: #e9eeec;
-  --el-fill-color-light: #edefec;
-  --el-fill-color-lighter: #f1f3f0;
-  --el-fill-color-extra-light: #f5f6f3;
-  --el-fill-color-dark: #d7ded9;
-  --el-fill-color-darker: #c2cdc8;
-  --el-fill-color-blank: #fafcf9;
-
-  --el-bg-color: #fafcf9;
-  --el-bg-color-page: #f4f6f3; /* mineral-canvas */
-  --el-bg-color-overlay: #fafcf9;
-
-  --el-mask-color: rgba(250, 252, 249, 0.9);
-  --el-mask-color-extra-light: rgba(250, 252, 249, 0.3);
-
-  /* 形状：合同限定 5 / 8 / 12px；胶囊仅用于状态、标签、真正的分段控件 */
-  --el-border-radius-small: 5px;
-  --el-border-radius-base: 8px;
-  --el-font-size-base: 13px;
-  --el-font-family: var(--app-font);
-
-  /* 表格：表头用轻填充层，行分隔细而稳定 */
-  --el-table-border-color: #d7e0de;
-  --el-table-header-bg-color: #edf1ef;
-  --el-table-row-hover-bg-color: #eaf1ef;
-  --el-table-header-text-color: #3a5456;
-  --el-table-bg-color: transparent;
-
-  /* ================= 外壳与工作区 ================= */
-  --app-aside-width: 232px; /* 合同 ≈232px */
-  --app-header-height: 76px;
-  --app-aside-bg: var(--app-nav-700); /* sidebar-ink */
-  --app-aside-bg-hover: var(--app-nav-600);
-  --app-aside-text: var(--app-nav-300);
-  --app-aside-text-active: #ffffff;
-  /* 深底上的当前项标记取春泉绿，保证与深墨导航的对比度 */
-  --app-nav-accent: var(--app-spring);
-  --app-aside-divider: rgba(255, 255, 255, 0.08);
-
-  /* ================= 图表 ================= */
-  /* 序列映射固定：水位=钴蓝，雨量=砂砾琥珀，库容=江水青，阈值=工程红 */
-  --app-chart-water: #1e6bff;
-  --app-chart-rain: #b86714;
-  --app-chart-storage: #087d80;
-  --app-chart-flood: #c43b42;
-  --app-chart-grid: rgba(23, 49, 51, 0.09);
-  --app-chart-axis: #637675;
-  --app-chart-axis-line: #b3bfbb;
-  --app-chart-tooltip-bg: #fafcf9;
-
-  /* ================= 排版 ================= */
-  --app-font: Inter, 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
-  --app-font-headline: 23px; /* page-title 23/650 */
-  --app-font-title: 14px; /* panel-title 14/600 */
-  --app-font-body: 13px; /* body 13/400 */
-  --app-font-label: 12px; /* label 12/500 */
+  --app-font-headline: 17px;
+  --app-font-section: 14px;
+  --app-font-title: 13px;
+  --app-font-body: 13px;
+  --app-font-label: 12px;
   --app-font-caption: 12px;
-  --app-font-micro: 10px; /* micro-label 10/700 */
-  --app-font-kpi: 29px; /* kpi 29/680 */
+  --app-font-micro: 11px;
+  --app-font-value: 14px;
+  --app-font-kpi: 24px;
 
-  /* ================= 间距刻度（4px 基） ================= */
+  /* 4px 紧凑工程间距基数 */
   --app-space-1: 4px;
   --app-space-2: 8px;
   --app-space-3: 12px;
@@ -232,36 +85,115 @@
   --app-space-6: 24px;
   --app-space-8: 32px;
 
-  /* ================= 圆角（合同限定 5 / 8 / 12px） ================= */
-  --app-radius-sm: 5px;
-  --app-radius-md: 8px;
-  --app-radius-lg: 12px;
+  /* 圆角收紧：2 / 4 / 6px，去掉 SaaS 大圆角感 */
+  --app-radius-sm: 2px;
+  --app-radius-md: 4px;
+  --app-radius-lg: 6px;
+  --app-radius-pill: 4px;
 
-  /* ================= 层级：默认平坦，阴影只表达真实层级 ================= */
-  --app-shadow-resting: 0 1px 0 rgba(23, 49, 51, 0.05);
-  --app-shadow-raised: 0 8px 24px rgba(23, 49, 51, 0.1);
-  --app-shadow-overlay: 0 20px 60px rgba(18, 59, 61, 0.18);
+  /* 层级：静止面完全平铺，仅浮层保留克制阴影 */
+  --app-shadow-resting: none;
+  --app-shadow-raised: 0 2px 10px rgba(19, 32, 28, 0.08);
+  --app-shadow-inspector: none;
+  --app-shadow-overlay: 0 16px 40px rgba(19, 32, 28, 0.16);
 
-  /* 焦点环统一为钴蓝 2px（DESIGN §9 工具栏契约），不靠改边框颜色表达焦点 */
-  --app-focus-ring: 0 0 0 2px rgba(30, 107, 255, 0.2);
-  --app-focus-ring-contrast: 0 0 0 2px var(--app-aside-bg), 0 0 0 4px var(--app-spring);
+  /* 焦点环 */
+  --app-focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px #1F3D34;
+  --app-focus-ring-dark: 0 0 0 2px #13201C, 0 0 0 4px #A7D4CD;
 
-  /* ================= 动效：只传达状态变化，不做编排式入场 ================= */
-  --app-duration-fast: 120ms; /* 即时按压反馈 */
-  --app-duration: 220ms; /* 悬停 / 边界 / 常规状态 */
-  --app-duration-slow: 280ms; /* 抽屉 / 覆盖层移动 */
-  --app-duration-sonar: 2500ms; /* 低频声纳周期 */
+  /* 动效时长 */
+  --app-duration-fast: 110ms;
+  --app-duration: 160ms;
+  --app-duration-slow: 220ms;
   --app-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --app-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* ================= 断点（供 JS 读取，避免与样式表魔法数字漂移） ================= */
   --app-breakpoint-compact: 992px;
-}
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --app-duration-fast: 1ms;
-    --app-duration: 1ms;
-    --app-duration-slow: 1ms;
-  }
+  /* ================= 3. Element Plus 变量映射 ================= */
+  --el-color-primary: #1F3D34;
+  --el-color-primary-light-3: #3C5D53;
+  --el-color-primary-light-5: #648379;
+  --el-color-primary-light-7: #AEBFB9;
+  --el-color-primary-light-8: #CCD7D3;
+  --el-color-primary-light-9: #E8F0EC;
+  --el-color-primary-dark-2: #162E27;
+
+  --el-color-success: #2F6A4E;
+  --el-color-success-light-9: #EBF4EF;
+  --el-color-warning: #AD6D2B;
+  --el-color-warning-light-9: #FCF4EA;
+  --el-color-danger: #B3433D;
+  --el-color-danger-light-9: #FDF0EF;
+  --el-color-info: #5E6A65;
+  --el-color-info-light-9: #EFF2F1;
+
+  --el-bg-color: #FFFFFF;
+  --el-bg-color-page: #F3F5F4;
+  --el-bg-color-overlay: #FFFFFF;
+  --el-fill-color-blank: #FFFFFF;
+  --el-fill-color-extra-light: #F7F9F8;
+  --el-fill-color-lighter: #F3F5F4;
+  --el-fill-color-light: #E8ECEA;
+  --el-fill-color: #E0E5E2;
+
+  --el-text-color-primary: #13201C;
+  --el-text-color-regular: #2A3833;
+  --el-text-color-secondary: #56645E;
+  --el-text-color-placeholder: #818E88;
+
+  --el-border-color: #DCE2DF;
+  --el-border-color-light: #E2E7E4;
+  --el-border-color-lighter: #E8ECEA;
+  --el-border-color-extra-light: #F0F3F1;
+
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 2px;
+  --el-border-radius-round: 4px;
+  --el-font-size-base: 13px;
+  --el-font-family: var(--app-font);
+
+  --el-box-shadow-light: var(--app-shadow-raised);
+  --el-box-shadow: var(--app-shadow-raised);
+  --el-mask-color: rgba(19, 32, 28, 0.34);
+
+  --app-table-header-bg: var(--paper-subtle);
+  --app-row-hover-solid: #EDF3F1;
+  --app-cell-warn-bg: #FDF0EF;
+  --app-cell-warn-rail: var(--status-danger);
+  --app-cell-warn-text: var(--status-danger-text);
+  --app-btn-primary-text: #FFFFFF;
+
+  /* 向下兼容旧别名 */
+  --app-blue-900: var(--atlas-ink);
+  --app-blue-800: var(--basin-green-hover);
+  --app-blue-700: var(--basin-green);
+  --app-blue-600: var(--water-teal);
+  --app-blue-500: var(--water-teal);
+  --app-blue-100: var(--water-mist);
+  --app-blue-50: var(--basin-green-soft);
+  --app-canvas: var(--stone-canvas);
+  --app-surface-card: var(--paper-surface);
+  --app-surface-sunk: var(--paper-subtle);
+  --app-border: var(--contour-line);
+  --app-border-soft: var(--contour-line-light);
+  --app-sidebar-width: var(--atlas-rail-width);
+  --app-header-height: var(--atlas-context-height);
+  --app-sidebar-bg: var(--atlas-rail-bg);
+  --app-sidebar-text: var(--atlas-rail-text);
+  --app-sidebar-text-active: var(--atlas-rail-text-active);
+  --app-sidebar-accent: var(--atlas-rail-accent);
+  --app-sidebar-hover: var(--atlas-rail-hover);
+  --app-sidebar-active-bg: var(--atlas-rail-active-bg);
+  --app-sidebar-divider: var(--atlas-rail-divider);
+
+  /* 图表系列色 */
+  --app-chart-water: #2E746B;
+  --app-chart-rain: #436275;
+  --app-chart-storage: #1F3D34;
+  --app-chart-forecast: #AD6D2B;
+  --app-chart-flood: #B3433D;
+  --app-chart-grid: rgba(19, 32, 28, 0.08);
+  --app-chart-axis: #56645E;
+  --app-chart-axis-line: #CBD3CF;
+  --app-chart-tooltip-bg: #FFFFFF;
 }

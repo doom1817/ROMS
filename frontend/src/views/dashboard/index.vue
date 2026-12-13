@@ -1,1396 +1,1537 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import * as echarts from 'echarts'
-import { ArrowRight, Search } from '@element-plus/icons-vue'
-import { getStatisticsOverview, getStatisticsTrend } from '@/api/statistics'
-import { getTrendHint } from '@/api/monitor'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ArrowRight,
+  Close,
+  DataLine,
+  DocumentChecked,
+  Expand,
+  Fold,
+  Refresh,
+  ScaleToOriginal,
+  WarningFilled,
+} from '@element-plus/icons-vue'
+import { getWorkbenchTodos } from '@/api/workbench'
+import { getStatisticsOverview } from '@/api/statistics'
+import { getTrendHint, listMonitorData } from '@/api/monitor'
+import { listWarnings } from '@/api/warning'
+import { listInspectionsByZone } from '@/api/inspection'
+import { listHazards } from '@/api/hazard'
+import { listEquipment } from '@/api/equipment'
 import { usePermission } from '@/composables/usePermission'
-import { useReservoirOptions } from '@/composables/useReservoirOptions'
+import { useWorkspaceStore } from '@/stores/workspace'
+import {
+  HAZARD_LEVEL_TAG,
+  TREND_RISK_LEVEL_TAG,
+  TREND_RISK_LEVEL_TEXT,
+  WARNING_TYPE_TAG,
+} from '@/constants/dict'
 import { formatTime } from '@/utils/format'
+import DamDiagram from '@/components/DamDiagram.vue'
+import ObjectInspector from '@/components/ObjectInspector.vue'
 
-// 统计接口限 ADMIN/MANAGER，巡检人员展示引导页
+const router = useRouter()
+const workspace = useWorkspaceStore()
 const { canManage } = usePermission()
 
-// full=true 携带水库阈值（汛限/正常水位/总库容），用于水位仪表与库容环
-const { options: reservoirOptions, optionMap, load: loadOptions } = useReservoirOptions({ full: true })
+// ---- 工作台待办（全角色均调用 GET /workbench/todos）----
+const todos = ref(null)
+const todosLoading = ref(false)
+const todosError = ref('')
 
-// ---- 筛选（一行置顶，同时作用于总览与趋势）----
-const query = reactive({
-  reservoirId: null,
-  timeRange: [],
-})
-
-function formatPickerValue(date) {
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
-function rangeOfHours(hours) {
-  const end = new Date()
-  const start = new Date(end.getTime() - hours * 3600 * 1000)
-  return [start, end]
-}
-
-function applyPreset(hours) {
-  query.timeRange = rangeOfHours(hours).map(formatPickerValue)
-  loadAll()
-}
-
-const presets = [
-  { label: '近24小时', hours: 24 },
-  { label: '近7天', hours: 24 * 7 },
-  { label: '近30天', hours: 24 * 30 },
-]
-
-// ---- 总览（计数与设备状态，风险优先展示）----
+// ---- 单库 / 全库态势数据 ----
 const overview = ref(null)
 const overviewLoading = ref(false)
-
-const hasPendingRisk = computed(
-  () => (overview.value?.unprocessedWarningCount ?? 0) > 0 || (overview.value?.unprocessedHazardCount ?? 0) > 0,
-)
-
-const equipmentItems = computed(() => [
-  { label: '正常', count: overview.value?.equipmentStatusSummary?.正常 ?? 0, icon: 'CircleCheckFilled', color: 'var(--el-color-success)' },
-  { label: '故障', count: overview.value?.equipmentStatusSummary?.故障 ?? 0, icon: 'CircleCloseFilled', color: 'var(--el-color-danger)' },
-  { label: '维修中', count: overview.value?.equipmentStatusSummary?.维修中 ?? 0, icon: 'Tools', color: 'var(--el-color-warning)' },
-  { label: '停用', count: overview.value?.equipmentStatusSummary?.停用 ?? 0, icon: 'VideoPause', color: 'var(--el-color-info)' },
-])
-
-const monitorRangeText = computed(() => {
-  if (!overview.value) return ''
-  if (!overview.value.monitorStartTime && !overview.value.monitorEndTime) return '全部时段'
-  return `${formatTime(overview.value.monitorStartTime)} ~ ${formatTime(overview.value.monitorEndTime)}`
-})
-
-// ---- 趋势点（同时驱动水位仪表 / 雨量迷你柱 / 库容环 / 实时测项抽屉）----
-const trendPoints = ref([])
-const trendLoading = ref(false)
-const trendEmpty = ref(false)
-
-// 水位趋势提示（通道二）：只依赖所选水库，不随时间范围筛选变化
+const latestMonitor = ref(null)
 const trendHint = ref(null)
-const trendHintLoading = ref(false)
+const trendLoading = ref(false)
+const recentWarnings = ref([])
+const reservoirEquipments = ref([])
+const reservoirHazards = ref([])
+const zoneCounts = ref({})
 
-const selectedReservoir = computed(() => (query.reservoirId ? optionMap.value[query.reservoirId] : null))
+// ---- 可调分栏与右栏折叠 ----
+const leftRatio = ref(63)
+const rightCollapsed = ref(false)
+const splitContainerRef = ref(null)
+let draggingSplit = false
 
-const sortedPoints = computed(() =>
-  [...trendPoints.value].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime()),
-)
+function startSplitDrag(event) {
+  draggingSplit = true
+  event.preventDefault()
+  window.addEventListener('pointermove', onSplitMove)
+  window.addEventListener('pointerup', stopSplitDrag)
+}
 
-const latestPoint = computed(() => {
-  const pts = sortedPoints.value
-  return pts.length ? pts[pts.length - 1] : null
-})
+function onSplitMove(event) {
+  if (!draggingSplit || !splitContainerRef.value) return
+  const rect = splitContainerRef.value.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const pct = ((event.clientX - rect.left) / rect.width) * 100
+  leftRatio.value = Math.max(46, Math.min(76, Math.round(pct)))
+}
 
-// 24 小时前最接近的测点，用于计算水位变化（缺测则回退到首个测点）
-const waterLevel24hAgo = computed(() => {
-  const pts = sortedPoints.value
-  if (!pts.length) return null
-  const latest = latestPoint.value
-  const target = new Date(latest.time).getTime() - 24 * 3600 * 1000
-  let chosen = pts[0]
-  for (const p of pts) {
-    if (new Date(p.time).getTime() <= target) chosen = p
-    else break
-  }
-  return chosen?.waterLevel ?? null
-})
+function stopSplitDrag() {
+  draggingSplit = false
+  window.removeEventListener('pointermove', onSplitMove)
+  window.removeEventListener('pointerup', stopSplitDrag)
+}
 
-const currentWaterLevel = computed(() => latestPoint.value?.waterLevel ?? null)
-const rainfallCurrent = computed(() => latestPoint.value?.rainfall ?? null)
-const storageCurrent = computed(() => latestPoint.value?.storageCapacity ?? null)
+onBeforeUnmount(stopSplitDrag)
 
-const floodLimit = computed(() => selectedReservoir.value?.warningWaterLevel ?? null)
-const normalLevel = computed(() => selectedReservoir.value?.normalWaterLevel ?? null)
-const designedCapacity = computed(() => selectedReservoir.value?.designedCapacity ?? null)
-
-const distanceToLimit = computed(() => {
-  if (currentWaterLevel.value == null || floodLimit.value == null) return null
-  return Number((floodLimit.value - currentWaterLevel.value).toFixed(2))
-})
-
-const waterLevelChange = computed(() => {
-  if (currentWaterLevel.value == null || waterLevel24hAgo.value == null) return null
-  return Number((currentWaterLevel.value - waterLevel24hAgo.value).toFixed(2))
-})
-
-const storageRatio = computed(() => {
-  if (!storageCurrent.value || !designedCapacity) return null
-  if (!designedCapacity.value) return null
-  return Math.min(1, storageCurrent.value / designedCapacity.value)
-})
-
-const pendingAttention = computed(
-  () => (overview.value?.unprocessedWarningCount ?? 0) + (overview.value?.unprocessedHazardCount ?? 0),
-)
-
-const isOnline = computed(() => sortedPoints.value.length > 0)
-
-const trendReservoirName = computed(
-  () => optionMap.value[query.reservoirId]?.reservoirName || '',
-)
-
-const trendMessage = computed(() => {
-  if (!query.reservoirId) return '请先选择水库以查看监测趋势'
-  return trendEmpty.value ? '所选时间范围内暂无监测数据' : ''
-})
-
-// 外推段几何：由速率反推外推终点时刻，供趋势图叠加虚线与外推时段带
-const forecastSegment = computed(() => {
-  const hint = trendHint.value
-  if (!hint?.estimable || !hint.windowEnd || hint.currentWaterLevel == null) return null
-  const rise = hint.forecastWaterLevel - hint.currentWaterLevel
-  const hours = hint.slope > 0 ? rise / hint.slope : null
-  if (!hours || hours <= 0 || hours > 48) return null
-  const endTime = new Date(hint.windowEnd).getTime() + hours * 3600 * 1000
-  if (!Number.isFinite(endTime)) return null
-  return {
-    from: [hint.windowEnd, hint.currentWaterLevel],
-    to: [formatPickerValue(new Date(endTime)), hint.forecastWaterLevel],
-  }
-})
-
-// 实时测项：从所选水库真实遥测通道派生（水位 / 雨量 / 库容）
-const channels = computed(() => [
-  {
-    key: 'waterLevel',
-    name: '水位',
-    unit: 'm',
-    icon: 'Histogram',
-    value: currentWaterLevel.value,
-    color: 'var(--app-chart-water)',
-  },
-  {
-    key: 'rainfall',
-    name: '雨量',
-    unit: 'mm',
-    icon: 'Lightning',
-    value: rainfallCurrent.value,
-    color: 'var(--app-chart-rain)',
-  },
-  {
-    key: 'storageCapacity',
-    name: '库容',
-    unit: '万m³',
-    icon: 'Coin',
-    value: storageCurrent.value,
-    color: 'var(--app-chart-storage)',
-  },
+// ---- 双库并排对比（全部水库视图下可开启）----
+const compareMode = ref(false)
+const compareIds = ref([null, null])
+const compareData = ref([
+  { loading: false, latest: null, trend: null, warningCount: 0 },
+  { loading: false, latest: null, trend: null, warningCount: 0 },
 ])
 
-const drawerVisible = ref(false)
-const drawerChannel = ref(null)
-let lastTrigger = null
+// ---- 分区点击探查 Inspector ----
+const inspectorOpen = ref(false)
+const inspectorMode = ref('zone') // 'zone' | 'warning'
+const activeZone = ref('')
+const zoneInspectorLoading = ref(false)
+const zoneAuthInspections = ref([]) // 权威匹配：按 inspection_item.item_type 匹配
+const zoneTextEquipments = ref([])  // 位置文本匹配，仅供参考
+const zoneTextHazards = ref([])     // 位置文本匹配，仅供参考
 
-function openChannel(channel, event) {
-  lastTrigger = event?.currentTarget || null
-  drawerChannel.value = channel
-  drawerVisible.value = true
+const ZONE_KEYWORDS = {
+  坝体坝坡: ['坝体', '坝坡', '坝顶', '大坝', '主坝', '副坝', '防浪墙'],
+  泄水建筑物: ['泄洪', '溢洪', '闸门', '启闭', '泄水', '涵洞', '放水'],
+  库岸边坡: ['库岸', '边坡', '岸坡', '滑坡', '库区'],
+  周边排水通道: ['排水', '截水', '明渠', '沟渠', '观测孔', '渗透'],
 }
 
-function onDrawerClosed() {
-  if (lastTrigger && typeof lastTrigger.focus === 'function') {
-    lastTrigger.focus()
-  }
-  lastTrigger = null
-}
+const currentReservoir = computed(() => workspace.currentReservoir)
 
-// 抽屉内近 12 条遥测（真实趋势点，倒序）
-const drawerRecent = computed(() => {
-  if (!drawerChannel.value) return []
-  const key = drawerChannel.value.key
-  return [...sortedPoints.value].slice(-12).reverse()
-    .filter((p) => p[key] != null)
-    .map((p) => ({ time: p.time, value: p[key] }))
-})
+const managerSummary = computed(() => todos.value?.managerSummary || null)
+const inspectorSummary = computed(() => todos.value?.inspectorSummary || null)
 
-// 雨量 24h 迷你柱（支撑纹理，约 12% 透明度）
-const rainfallSpark = computed(() => sortedPoints.value.slice(-24).map((p) => p.rainfall ?? 0))
-const rainfallSparkMax = computed(() => Math.max(1, ...rainfallSpark.value))
-
-// ---- KPI 与趋势联动 ----
-const activeMetric = ref(null)
-const focusText = computed(() => {
-  const map = {
-    water: '水位序列',
-    rain: '雨量序列',
-    storage: '库容序列',
-    attention: '汛限阈值与超限区',
-  }
-  return activeMetric.value ? `当前聚焦：${map[activeMetric.value]}` : '未聚焦，显示全部序列'
-})
-
-function activateMetric(key, event) {
-  activeMetric.value = activeMetric.value === key ? null : key
-  spawnRipple(event)
-}
-
-// KPI 点击水波：pointer 实际坐标；键盘激活从中心起
-function spawnRipple(event) {
-  const el = event?.currentTarget
-  if (!el || !el.classList.contains('kpi-tile')) return
-  const rect = el.getBoundingClientRect()
-  const x = event.clientX != null ? event.clientX - rect.left : rect.width / 2
-  const y = event.clientY != null ? event.clientY - rect.top : rect.height / 2
-  const ripple = document.createElement('span')
-  ripple.className = 'kpi-ripple'
-  ripple.style.left = `${x}px`
-  ripple.style.top = `${y}px`
-  el.appendChild(ripple)
-  ripple.addEventListener('animationend', () => ripple.remove())
-}
-
-// ---- ECharts：水位仪表 + 趋势小倍数 ----
-const gaugeEl = ref()
-const chartEl = ref()
-let gaugeChart = null
-let chart = null
-let resizeObserver = null
-
-const PANELS = [
-  { key: 'waterLevel', name: '水位', token: '--app-chart-water', fallback: '#1e6bff', kind: 'line' },
-  { key: 'rainfall', name: '雨量', token: '--app-chart-rain', fallback: '#b86714', kind: 'bar' },
-  { key: 'storageCapacity', name: '库容', token: '--app-chart-storage', fallback: '#087d80', kind: 'line' },
-]
-
-function cssToken(name, fallback) {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name)
-  return value.trim() || fallback
-}
-
-function renderGauge() {
-  if (!gaugeEl.value) return
-  if (!gaugeChart) {
-    gaugeChart = echarts.init(gaugeEl.value)
-  }
-  const cobalt = cssToken('--app-chart-water', '#1e6bff')
-  const blueTint = 'rgba(8,125,128,0.32)'
-  const amber = cssToken('--app-chart-rain', '#b86714')
-  const red = cssToken('--app-chart-flood', '#c43b42')
-  const axisColor = cssToken('--app-chart-axis', '#637675')
-
-  const value = currentWaterLevel.value ?? 0
-  const limit = floodLimit.value
-  const normal = normalLevel.value
-  const maxScale = Math.max(
-    limit ? limit * 1.25 : 0,
-    normal ? normal * 1.12 : 0,
-    value * 1.1,
-    10,
+const hasManagerUrgents = computed(() => {
+  const m = managerSummary.value
+  if (!m) return false
+  return (
+    m.unprocessedWarningCount > 0 ||
+    m.pendingAssignHazardCount > 0 ||
+    m.pendingRecheckHazardCount > 0 ||
+    m.overdueHazardCount > 0 ||
+    m.faultEquipmentCount > 0
   )
-  const max = Math.ceil(maxScale / 5) * 5 || 10
-
-  const stops = []
-  if (normal) stops.push([Math.min(normal / max, 1), blueTint])
-  if (limit) stops.push([Math.min(limit / max, 1), amber])
-  stops.push([1, `rgba(${hexToRgb(red)}, 0.35)`])
-
-  gaugeChart.setOption(
-    {
-      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      animationDuration: 600,
-      series: [
-        {
-          type: 'gauge',
-          min: 0,
-          max,
-          startAngle: 210,
-          endAngle: -30,
-          radius: '94%',
-          center: ['50%', '56%'],
-          progress: { show: true, width: 10, roundCap: true, itemStyle: { color: cobalt } },
-          pointer: { width: 4, length: '62%', itemStyle: { color: cobalt } },
-          anchor: { show: true, size: 10, itemStyle: { color: cobalt } },
-          axisLine: { lineStyle: { width: 10, color: stops } },
-          axisTick: { distance: -14, length: 4, lineStyle: { color: 'rgba(255,255,255,0.7)', width: 1 } },
-          splitLine: { distance: -14, length: 11, lineStyle: { color: 'rgba(255,255,255,0.85)', width: 1.5 } },
-          axisLabel: { distance: 14, color: axisColor, fontSize: 10 },
-          detail: {
-            valueAnimation: true,
-            formatter: (v) => (currentWaterLevel.value == null ? '—' : `${v.toFixed(2)}`),
-            color: cssToken('--el-text-color-primary', '#173133'),
-            fontSize: 24,
-            fontWeight: 680,
-            offsetCenter: [0, '40%'],
-          },
-          title: { show: false },
-          data: [{ value }],
-        },
-      ],
-    },
-    { notMerge: true },
-  )
-}
-
-function hexToRgb(hex) {
-  const m = hex.replace('#', '')
-  if (m.length !== 6) return '196,59,66'
-  const n = parseInt(m, 16)
-  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`
-}
-
-function renderChart(points) {
-  if (!chartEl.value) return
-  if (!chart) {
-    chart = echarts.init(chartEl.value)
-  }
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const waterColor = cssToken('--app-chart-water', '#1e6bff')
-  const rainColor = cssToken('--app-chart-rain', '#b86714')
-  const storageColor = cssToken('--app-chart-storage', '#087d80')
-  const floodColor = cssToken('--app-chart-flood', '#c43b42')
-  const gridColor = cssToken('--app-chart-grid', '#dce6e3')
-  const axisColor = cssToken('--app-chart-axis', '#637675')
-  const axisLineColor = cssToken('--app-chart-axis-line', '#bec9c6')
-
-  const grids = []
-  const xAxes = []
-  const yAxes = []
-  const series = []
-  PANELS.forEach((panel, i) => {
-    const color = panel.key === 'rainfall' ? rainColor : panel.key === 'storageCapacity' ? storageColor : waterColor
-    grids.push({ left: 78, right: 24, top: 28 + i * 132, height: 100 })
-    xAxes.push({
-      type: 'time',
-      gridIndex: i,
-      axisLabel: { show: i === PANELS.length - 1, color: axisColor, hideOverlap: true },
-      axisLine: { show: i === PANELS.length - 1, lineStyle: { color: axisLineColor } },
-      axisTick: { show: false },
-      splitLine: { show: false },
-    })
-    yAxes.push({
-      type: 'value',
-      gridIndex: i,
-      name: `${panel.name}`,
-      nameTextStyle: { color: axisColor, align: 'left', padding: [0, 0, 0, -60] },
-      axisLabel: { color: axisColor },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: gridColor, width: 1 } },
-    })
-
-    const seriesItem = {
-      name: panel.name,
-      type: panel.kind,
-      xAxisIndex: i,
-      yAxisIndex: i,
-      connectNulls: false,
-      data: points.map((p) => [p.time, p[panel.key] === undefined ? null : p[panel.key]]),
-      lineStyle: { width: 2, color },
-      itemStyle: { color },
-      showSymbol: false,
-      symbol: 'circle',
-      symbolSize: 8,
-      emphasis: { focus: 'series' },
-      barWidth: '54%',
-    }
-
-    // 水位序列：虚线汛限 markLine + 浅红超限 markArea（Attention 聚焦时加深）
-    if (panel.key === 'waterLevel' && floodLimit.value != null) {
-      seriesItem.markLine = {
-        silent: true,
-        symbol: 'none',
-        lineStyle: { color: floodColor, type: 'dashed', width: 1.5 },
-        label: {
-          formatter: `汛限 ${floodLimit.value} m`,
-          color: floodColor,
-          fontSize: 11,
-          position: 'insideEndTop',
-        },
-        data: [{ yAxis: floodLimit.value }],
-      }
-      seriesItem.markArea = {
-        silent: true,
-        itemStyle: { color: `rgba(196,59,66,${activeMetric.value === 'attention' ? 0.14 : 0.05})` },
-        data: [[{ yAxis: floodLimit.value }, { yAxis: 'max' }]],
-      }
-      // 外推时段带：浅青竖带标出按趋势预测的临近窗口，警戒判定仍以红色 markArea 表达
-      if (forecastSegment.value) {
-        seriesItem.markArea.data.push([
-          { xAxis: forecastSegment.value.from[0], itemStyle: { color: 'rgba(8, 125, 128, 0.08)' } },
-          { xAxis: forecastSegment.value.to[0] },
-        ])
-      }
-    }
-    series.push(seriesItem)
-  })
-
-  // 外推段虚线：从最新观测值延伸到预测水位，endLabel 注明「外推」，避免被误读为实测
-  if (forecastSegment.value) {
-    series.push({
-      name: '趋势外推',
-      type: 'line',
-      xAxisIndex: 0,
-      yAxisIndex: 0,
-      data: [forecastSegment.value.from, forecastSegment.value.to],
-      lineStyle: { width: 2, color: waterColor, type: 'dashed', opacity: 0.8 },
-      itemStyle: { color: waterColor },
-      showSymbol: false,
-      endLabel: { show: true, formatter: '外推', color: axisColor, fontSize: 10, distance: 6 },
-      z: 3,
-    })
-  }
-
-  chart.setOption(
-    {
-      animation: !reduce,
-      animationDuration: 640,
-      animationDurationUpdate: 320,
-      animationEasing: 'cubicOut',
-      animationEasingUpdate: 'cubicOut',
-      axisPointer: { link: [{ xAxisIndex: 'all' }] },
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'line', lineStyle: { color: axisLineColor } },
-        backgroundColor: cssToken('--app-chart-tooltip-bg', '#ffffff'),
-        borderColor: cssToken('--el-border-color', '#dce6e3'),
-        borderWidth: 1,
-        padding: [8, 12],
-        extraCssText: 'border-radius: var(--app-radius-md); box-shadow: var(--app-shadow-raised);',
-        textStyle: { color: cssToken('--el-text-color-primary', '#172421'), fontSize: 13 },
-        formatter(params) {
-          const rows = (Array.isArray(params) ? params : [params])
-            .map((item) => {
-              const value = item.value?.[1] == null ? '—' : item.value[1]
-              const key = `<span style="${keyStyle}background:${item.color}"></span>`
-              return `${key}<b style="margin-right:6px">${value}</b><span style="color:var(--el-text-color-secondary)">${item.seriesName}</span>`
-            })
-            .join('<br/>')
-          const time = formatTime(params[0]?.value?.[0]) || ''
-          return `<div style="color:var(--el-text-color-secondary);margin-bottom:4px">${time}</div>${rows}`
-        },
-      },
-      grid: grids,
-      xAxis: xAxes,
-      yAxis: yAxes,
-      series,
-    },
-    { notMerge: true },
-  )
-}
-
-const keyStyle =
-  'display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;'
-
-// 联动：点击 KPI 高亮对应序列；Attention 聚焦加深超限区。
-// 先 renderChart（notMerge 会重置强调态），再 dispatch 高亮，否则高亮会被覆盖。
-watch(activeMetric, () => {
-  if (!chart) return
-  if (trendPoints.value.length) {
-    renderChart(trendPoints.value)
-  }
-  chart.dispatchAction({ type: 'downplay', seriesName: '水位' })
-  chart.dispatchAction({ type: 'downplay', seriesName: '雨量' })
-  chart.dispatchAction({ type: 'downplay', seriesName: '库容' })
-  const map = { water: '水位', rain: '雨量', storage: '库容' }
-  if (activeMetric.value && map[activeMetric.value]) {
-    chart.dispatchAction({ type: 'highlight', seriesName: map[activeMetric.value] })
-  }
 })
 
-// 水库或阈值变化时重绘仪表
-watch([currentWaterLevel, floodLimit, normalLevel, query], () => {
-  if (canManage.value && query.reservoirId) renderGauge()
+const hasInspectorUrgents = computed(() => {
+  const ins = inspectorSummary.value
+  if (!ins) return false
+  return (
+    ins.myProcessingHazardCount > 0 ||
+    ins.myReturnedHazardCount > 0 ||
+    ins.myDueSoonOrOverdueCount > 0
+  )
 })
 
-// ---- 数据加载 ----
+const equipmentSummaryList = computed(() => {
+  const map = overview.value?.equipmentStatusSummary || {}
+  return [
+    { label: '正常', count: map['正常'] ?? 0, tone: 'success' },
+    { label: '故障', count: map['故障'] ?? 0, tone: 'danger' },
+    { label: '维修中', count: map['维修中'] ?? 0, tone: 'attention' },
+    { label: '停用', count: map['停用'] ?? 0, tone: 'neutral' },
+  ]
+})
+
+const trendRiskTone = computed(() => {
+  const tag = TREND_RISK_LEVEL_TAG[trendHint.value?.riskLevel]
+  if (tag === 'danger') return 'danger'
+  if (tag === 'warning') return 'attention'
+  return 'info'
+})
+
+async function loadTodos() {
+  todosLoading.value = true
+  todosError.value = ''
+  try {
+    todos.value = await getWorkbenchTodos()
+  } catch (e) {
+    todosError.value = e?.message || '加载待办工作台失败'
+  } finally {
+    todosLoading.value = false
+  }
+}
+
 async function loadOverview() {
+  if (!canManage.value) {
+    overview.value = null
+    return
+  }
   overviewLoading.value = true
   try {
-    const [startTime, endTime] = query.timeRange || []
+    const [startTime, endTime] = workspace.timeRange || []
     overview.value = await getStatisticsOverview({ startTime, endTime })
+  } catch {
+    overview.value = null
   } finally {
     overviewLoading.value = false
   }
 }
 
-async function loadTrend() {
-  if (!query.reservoirId) {
-    trendPoints.value = []
-    trendEmpty.value = false
+async function loadSingleReservoirData(reservoirId) {
+  if (!reservoirId) {
+    latestMonitor.value = null
     trendHint.value = null
+    recentWarnings.value = []
+    reservoirEquipments.value = []
+    reservoirHazards.value = []
+    zoneCounts.value = {}
     return
   }
   trendLoading.value = true
   try {
-    const [startTime, endTime] = query.timeRange || []
-    const result = await getStatisticsTrend({ reservoirId: query.reservoirId, startTime, endTime })
-    trendPoints.value = result.points || []
-    trendEmpty.value = trendPoints.value.length === 0
+    const [monitorRes, hintRes, warnRes, eqRes, hazRes] = await Promise.allSettled([
+      listMonitorData({ current: 1, size: 1, reservoirId }),
+      getTrendHint(reservoirId),
+      listWarnings({ current: 1, size: 10, reservoirId }),
+      listEquipment({ current: 1, size: 30, reservoirId }),
+      listHazards({ current: 1, size: 20, reservoirId }),
+    ])
+
+    latestMonitor.value =
+      monitorRes.status === 'fulfilled' ? monitorRes.value?.records?.[0] || null : null
+    trendHint.value = hintRes.status === 'fulfilled' ? hintRes.value : null
+    recentWarnings.value =
+      warnRes.status === 'fulfilled' ? warnRes.value?.records || [] : []
+    reservoirEquipments.value =
+      eqRes.status === 'fulfilled' ? eqRes.value?.records || [] : []
+    reservoirHazards.value =
+      hazRes.status === 'fulfilled' ? hazRes.value?.records || [] : []
+
+    // 粗略统计各分区关联异常与文本匹配提醒数，用于示意图小圆点提示
+    const counts = { 坝体坝坡: 0, 泄水建筑物: 0, 库岸边坡: 0, 周边排水通道: 0 }
+    for (const h of reservoirHazards.value) {
+      if (h.processStatus === '已处理') continue
+      const loc = `${h.location || ''} ${h.hazardTitle || ''}`
+      for (const [z, kws] of Object.entries(ZONE_KEYWORDS)) {
+        if (kws.some((kw) => loc.includes(kw))) counts[z] += 1
+      }
+    }
+    for (const eq of reservoirEquipments.value) {
+      if (eq.status === '正常') continue
+      const loc = `${eq.location || ''} ${eq.equipmentName || ''}`
+      for (const [z, kws] of Object.entries(ZONE_KEYWORDS)) {
+        if (kws.some((kw) => loc.includes(kw))) counts[z] += 1
+      }
+    }
+    zoneCounts.value = counts
   } finally {
     trendLoading.value = false
   }
-  await loadTrendHint()
-  // 水库下拉切换只触发 loadTrend，这里补齐图与仪表重绘，保持与查询按钮一致
-  if (canManage.value) {
-    await nextTick()
-    if (trendPoints.value.length) renderChart(trendPoints.value)
-    renderGauge()
+}
+
+async function openZoneInspector(zoneId) {
+  if (!workspace.reservoirId) return
+  inspectorMode.value = 'zone'
+  activeZone.value = zoneId
+  inspectorOpen.value = true
+  zoneInspectorLoading.value = true
+  zoneAuthInspections.value = []
+
+  try {
+    // 1. 权威匹配：单次调用后端按工程分区批量查询接口（GET /inspections/by-zone），彻底消除 N+1
+    const list = await listInspectionsByZone({
+      reservoirId: workspace.reservoirId,
+      itemType: zoneId,
+      limit: 10,
+    })
+    zoneAuthInspections.value = (Array.isArray(list) ? list : []).map((detail) => ({
+      id: detail.id,
+      inspectionTime: detail.inspectionTime,
+      status: detail.status,
+      items: detail.items || [],
+    }))
+
+    // 2. 位置文本匹配（严格与权威检查项分开渲染，并显式注明“位置文本匹配，仅供参考”）
+    const kws = ZONE_KEYWORDS[zoneId] || [zoneId]
+    zoneTextEquipments.value = reservoirEquipments.value.filter((eq) => {
+      const txt = `${eq.location || ''} ${eq.equipmentName || ''}`
+      return kws.some((kw) => txt.includes(kw))
+    })
+    zoneTextHazards.value = reservoirHazards.value.filter((h) => {
+      const txt = `${h.location || ''} ${h.hazardTitle || ''}`
+      return kws.some((kw) => txt.includes(kw))
+    })
+  } finally {
+    zoneInspectorLoading.value = false
   }
 }
 
-async function loadTrendHint() {
-  if (!query.reservoirId) {
-    trendHint.value = null
+function openWarningInspector() {
+  inspectorMode.value = 'warning'
+  activeZone.value = ''
+  inspectorOpen.value = true
+}
+
+function handleInspectorClose() {
+  activeZone.value = ''
+}
+
+async function loadCompareSlot(slotIndex) {
+  const id = compareIds.value[slotIndex]
+  if (!id) {
+    compareData.value[slotIndex] = { loading: false, latest: null, trend: null, warningCount: 0 }
     return
   }
-  trendHintLoading.value = true
+  compareData.value[slotIndex].loading = true
   try {
-    trendHint.value = await getTrendHint(query.reservoirId)
+    const [mRes, tRes, wRes] = await Promise.allSettled([
+      listMonitorData({ current: 1, size: 1, reservoirId: id }),
+      getTrendHint(id),
+      listWarnings({ current: 1, size: 1, reservoirId: id, processStatus: '未处理' }),
+    ])
+    compareData.value[slotIndex] = {
+      loading: false,
+      latest: mRes.status === 'fulfilled' ? mRes.value?.records?.[0] || null : null,
+      trend: tRes.status === 'fulfilled' ? tRes.value : null,
+      warningCount: wRes.status === 'fulfilled' ? wRes.value?.total ?? 0 : 0,
+    }
   } catch {
-    // 请求失败时清空提示，界面回退到「暂不可估计」，不显示旧水库的结果
-    trendHint.value = null
-  } finally {
-    trendHintLoading.value = false
+    compareData.value[slotIndex].loading = false
   }
 }
 
-async function loadAll() {
-  await Promise.all([loadOverview(), loadTrend()])
+function toggleCompareMode() {
+  compareMode.value = !compareMode.value
+  if (compareMode.value && workspace.reservoirs.length >= 1) {
+    if (!compareIds.value[0]) compareIds.value[0] = workspace.reservoirs[0]?.id ?? null
+    if (!compareIds.value[1]) compareIds.value[1] = workspace.reservoirs[1]?.id ?? workspace.reservoirs[0]?.id ?? null
+    loadCompareSlot(0)
+    loadCompareSlot(1)
+  }
 }
 
-function resizeCharts() {
-  gaugeChart?.resize()
-  chart?.resize()
+async function refreshAll() {
+  await workspace.ensureReservoirs()
+  await Promise.all([
+    loadTodos(),
+    loadOverview(),
+    loadSingleReservoirData(workspace.reservoirId),
+  ])
+  if (compareMode.value) {
+    loadCompareSlot(0)
+    loadCompareSlot(1)
+  }
 }
+
+watch(
+  () => workspace.reservoirId,
+  (id) => {
+    inspectorOpen.value = false
+    activeZone.value = ''
+    loadSingleReservoirData(id)
+  },
+)
+
+watch(
+  () => workspace.timeRange,
+  () => {
+    loadOverview()
+  },
+)
 
 onMounted(async () => {
-  if (!canManage.value) return
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect
-      if (rect && rect.width > 0 && rect.height > 0) resizeCharts()
-    })
-    if (gaugeEl.value) resizeObserver.observe(gaugeEl.value)
-    if (chartEl.value) resizeObserver.observe(chartEl.value)
-  } else {
-    window.addEventListener('resize', resizeCharts)
-  }
-  await loadOptions()
-  query.reservoirId = reservoirOptions.value[0]?.id ?? null
-  query.timeRange = rangeOfHours(24 * 7).map(formatPickerValue)
-  await loadAll()
+  await workspace.ensureReservoirs()
+  await refreshAll()
 })
 
-onBeforeUnmount(() => {
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
-  } else {
-    window.removeEventListener('resize', resizeCharts)
-  }
-  gaugeChart?.dispose()
-  gaugeChart = null
-  chart?.dispose()
-  chart = null
-})
+const unprocessedForReservoir = computed(() =>
+  recentWarnings.value.filter((w) => w.processStatus === '未处理').length,
+)
+
+function focusReservoir(id) {
+  compareMode.value = false
+  workspace.setReservoirId(id)
+}
 </script>
 
 <template>
-  <div v-if="!canManage" class="page">
-    <el-card shadow="never">
-      <el-result icon="info" title="统计看板面向管理人员开放">
-        <template #sub-title>
-          巡检人员可使用以下功能，如需查看统计请联系管理员
-        </template>
-        <template #extra>
-          <el-button type="primary" @click="$router.push('/inspection')">登记巡检</el-button>
-          <el-button @click="$router.push('/hazard')">上报隐患</el-button>
-          <el-button @click="$router.push('/warning')">查看预警</el-button>
-        </template>
-      </el-result>
-    </el-card>
-  </div>
-
-  <div v-else class="page">
-    <!-- 范围条：水库与时间范围构成单一水平工作带 -->
-    <el-card shadow="never" class="filter-card">
-      <el-form class="page-filters" inline @submit.prevent="loadAll">
-        <el-form-item label="水库">
-          <el-select
-            v-model="query.reservoirId"
-            placeholder="选择趋势水库"
-            filterable
-            class="filter-select"
-            @change="loadTrend"
+  <div class="atlas-workspace">
+    <div class="atlas-main-column">
+      <!-- 紧凑工作区动作条（主标题已由顶栏承载，避免双层标题重复） -->
+      <header class="atlas-header">
+        <div class="atlas-header-left">
+          <span class="atlas-scope-title">
+            {{ currentReservoir ? currentReservoir.reservoirName : `全部水库 · ${workspace.reservoirs.length}` }}
+          </span>
+        </div>
+        <div class="atlas-header-actions">
+          <el-button
+            v-if="!currentReservoir && workspace.reservoirs.length >= 2"
+            size="small"
+            :icon="ScaleToOriginal"
+            :type="compareMode ? 'primary' : 'default'"
+            @click="toggleCompareMode"
           >
-            <el-option
-              v-for="item in reservoirOptions"
-              :key="item.id"
-              :label="item.reservoirName"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间范围">
-          <div class="preset-group">
-            <el-button v-for="p in presets" :key="p.hours" size="small" @click="applyPreset(p.hours)">
-              {{ p.label }}
-            </el-button>
-          </div>
-          <el-date-picker
-            v-model="query.timeRange"
-            type="datetimerange"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            class="filter-range"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :icon="Search" @click="loadAll">查询</el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
+            {{ compareMode ? '退出对比' : '双库对比' }}
+          </el-button>
+          <el-button v-if="currentReservoir" size="small" @click="workspace.setReservoirId(null)">
+            全部水库
+          </el-button>
+          <el-button size="small" :icon="Refresh" @click="refreshAll">刷新</el-button>
+          <el-button
+            v-if="currentReservoir"
+            size="small"
+            type="primary"
+            :icon="DataLine"
+            @click="router.push('/monitor')"
+          >
+            水情观测
+          </el-button>
+        </div>
+      </header>
 
-    <!-- 风险摘要：仅在确有未处理事项时出现，无风险不留空的红色区域 -->
-    <el-alert v-if="hasPendingRisk" type="error" :closable="false" show-icon class="risk-band">
-      <template #title>
-        <div class="risk-band-inner">
-          <span>
-            待处置：
-            <template v-if="overview.unprocessedWarningCount > 0">
-              <b>{{ overview.unprocessedWarningCount }}</b> 条未处理预警
-            </template>
-            <template v-if="overview.unprocessedWarningCount > 0 && overview.unprocessedHazardCount > 0">、</template>
-            <template v-if="overview.unprocessedHazardCount > 0">
-              <b>{{ overview.unprocessedHazardCount }}</b> 条未处理隐患
-            </template>
-          </span>
-          <span class="risk-actions">
-            <el-button
-              v-if="overview.unprocessedWarningCount > 0"
-              link
-              type="danger"
-              @click="$router.push('/warning')"
+      <!-- 第一段：角色驱动待办优先带（GET /workbench/todos） -->
+      <section class="todo-band" v-loading="todosLoading" aria-label="角色值守待办">
+        <div v-if="todosError" class="todo-error">
+          <span>{{ todosError }}</span>
+          <el-button link type="primary" @click="loadTodos">重试</el-button>
+        </div>
+
+        <!-- 管理人员待办汇总 -->
+        <template v-else-if="managerSummary">
+          <div class="todo-summary-strip">
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-critical': managerSummary.unprocessedWarningCount > 0 }"
+              @click="router.push('/warning')"
             >
-              去处理预警
-            </el-button>
-            <el-button
-              v-if="overview.unprocessedHazardCount > 0"
-              link
-              type="danger"
-              @click="$router.push('/hazard')"
+              <span class="todo-stat-label">未处理预警</span>
+              <strong class="todo-stat-val cell-numeric">{{ managerSummary.unprocessedWarningCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-attention': managerSummary.pendingAssignHazardCount > 0 }"
+              @click="router.push('/hazard')"
             >
-              去处理隐患
-            </el-button>
-          </span>
-        </div>
-      </template>
-    </el-alert>
-
-    <!-- KPI 区：一个主导水位仪表 + 三个紧凑指标（DESIGN.md §6） -->
-    <div v-if="overviewLoading && !overview" class="kpi-row">
-      <el-card v-for="n in 4" :key="n" shadow="never" class="kpi-tile">
-        <el-skeleton animated :rows="3" />
-      </el-card>
-    </div>
-
-    <div v-else class="kpi-row">
-      <!-- 01 水位仪表：刻度、当前段、数值、距汛限、24h 变化、在线状态 -->
-      <el-card shadow="never" class="kpi-tile kpi-gauge" :class="{ 'kpi-active': activeMetric === 'water' }"
-        role="button" tabindex="0" :aria-pressed="activeMetric === 'water'"
-        :aria-label="`水位指标，当前 ${currentWaterLevel ?? '—'} 米`"
-        @click="activateMetric('water', $event)"
-        @keydown.enter.prevent="activateMetric('water', $event)"
-        @keydown.space.prevent="activateMetric('water', $event)">
-        <div class="kpi-head">
-          <span class="kpi-index" aria-hidden="true">01</span>
-          <span class="kpi-label">实时水位</span>
-        </div>
-        <div ref="gaugeEl" class="kpi-gauge-canvas" />
-        <div class="kpi-gauge-foot">
-          <span class="kpi-gauge-value cell-numeric">
-            {{ currentWaterLevel != null ? currentWaterLevel.toFixed(2) : '—' }}<i class="kpi-unit">m</i>
-          </span>
-          <span class="kpi-status" :class="isOnline ? 'is-online' : 'is-offline'">
-            <i class="kpi-status-dot" />{{ isOnline ? '在线' : '离线' }}
-          </span>
-        </div>
-        <div class="kpi-gauge-meta">
-          <span v-if="distanceToLimit != null">
-            距汛限 <b class="cell-numeric">{{ distanceToLimit }}</b> m
-          </span>
-          <span v-if="waterLevelChange != null" :class="waterLevelChange > 0 ? 'up' : waterLevelChange < 0 ? 'down' : ''">
-            24h <b class="cell-numeric">{{ waterLevelChange > 0 ? '+' : '' }}{{ waterLevelChange }}</b> m
-          </span>
-        </div>
-      </el-card>
-
-      <!-- 02 / 03 / 04 紧凑指标 -->
-      <div class="metric-grid">
-        <!-- 02 雨量：右下低透明度 24h 迷你柱 -->
-        <el-card shadow="never" class="kpi-tile metric-tile" :class="{ 'kpi-active': activeMetric === 'rain' }"
-          role="button" tabindex="0" :aria-pressed="activeMetric === 'rain'" aria-label="雨量指标"
-          @click="activateMetric('rain', $event)"
-          @keydown.enter.prevent="activateMetric('rain', $event)"
-          @keydown.space.prevent="activateMetric('rain', $event)">
-          <div class="kpi-head">
-            <span class="kpi-index" aria-hidden="true">02</span>
-            <span class="kpi-label">雨量</span>
+              <span class="todo-stat-label">待指派隐患</span>
+              <strong class="todo-stat-val cell-numeric">{{ managerSummary.pendingAssignHazardCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-attention': managerSummary.pendingRecheckHazardCount > 0 }"
+              @click="router.push('/hazard')"
+            >
+              <span class="todo-stat-label">待复核隐患</span>
+              <strong class="todo-stat-val cell-numeric">{{ managerSummary.pendingRecheckHazardCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-critical': managerSummary.overdueHazardCount > 0 }"
+              @click="router.push('/hazard')"
+            >
+              <span class="todo-stat-label">超期未闭环</span>
+              <strong class="todo-stat-val cell-numeric">{{ managerSummary.overdueHazardCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-attention': managerSummary.faultEquipmentCount > 0 }"
+              @click="router.push('/equipment')"
+            >
+              <span class="todo-stat-label">故障设备</span>
+              <strong class="todo-stat-val cell-numeric">{{ managerSummary.faultEquipmentCount }}</strong>
+            </button>
           </div>
-          <div class="metric-value cell-numeric">
-            {{ rainfallCurrent != null ? rainfallCurrent.toFixed(1) : '—' }}<i class="kpi-unit">mm</i>
-          </div>
-          <div class="metric-sub">近一测点累计</div>
-          <svg class="metric-spark" :viewBox="`0 0 ${rainfallSpark.length * 4} 36`" preserveAspectRatio="none" aria-hidden="true">
-            <rect
-              v-for="(v, i) in rainfallSpark"
-              :key="i"
-              :x="i * 4 + 1"
-              :y="36 - (v / rainfallSparkMax) * 34"
-              width="2"
-              :height="(v / rainfallSparkMax) * 34"
-            />
-          </svg>
-        </el-card>
 
-        <!-- 03 库容：32px SVG 环 -->
-        <el-card shadow="never" class="kpi-tile metric-tile" :class="{ 'kpi-active': activeMetric === 'storage' }"
-          role="button" tabindex="0" :aria-pressed="activeMetric === 'storage'" aria-label="库容指标"
-          @click="activateMetric('storage', $event)"
-          @keydown.enter.prevent="activateMetric('storage', $event)"
-          @keydown.space.prevent="activateMetric('storage', $event)">
-          <div class="kpi-head">
-            <span class="kpi-index" aria-hidden="true">03</span>
-            <span class="kpi-label">库容</span>
-          </div>
-          <div class="storage-row">
-            <svg class="storage-ring" viewBox="0 0 36 36" aria-hidden="true">
-              <circle class="storage-ring-track" cx="18" cy="18" r="14" />
-              <circle
-                class="storage-ring-arc"
-                cx="18"
-                cy="18"
-                r="14"
-                :stroke-dasharray="`${storageRatio != null ? storageRatio * 87.96 : 0} 87.96`"
-                transform="rotate(-90 18 18)"
-              />
-            </svg>
-            <div class="storage-read">
-              <b class="cell-numeric">{{ storageCurrent != null ? storageCurrent.toFixed(0) : '—' }}</b>
-              <i class="kpi-unit">万m³</i>
-              <small v-if="storageRatio != null">占比 {{ Math.round(storageRatio * 100) }}%</small>
+          <div
+            v-if="managerSummary.overdueHazards?.length || managerSummary.pendingRecheckHazards?.length"
+            class="todo-urgent-list"
+          >
+            <div
+              v-for="item in (managerSummary.overdueHazards || []).slice(0, 3)"
+              :key="`od-${item.id}`"
+              class="todo-row"
+              @click="router.push('/hazard')"
+            >
+              <span class="atlas-pill atlas-pill--danger">超期</span>
+              <span class="todo-row-title">{{ item.hazardTitle }}</span>
+              <span class="todo-row-meta">{{ workspace.nameOf(item.reservoirId) }} · 截止 {{ item.dueDate || '—' }}</span>
+              <el-icon class="todo-row-arrow"><ArrowRight /></el-icon>
+            </div>
+            <div
+              v-for="item in (managerSummary.pendingRecheckHazards || []).slice(0, 3)"
+              :key="`rc-${item.id}`"
+              class="todo-row"
+              @click="router.push('/hazard')"
+            >
+              <span class="atlas-pill atlas-pill--attention">待复核</span>
+              <span class="todo-row-title">{{ item.hazardTitle }}</span>
+              <span class="todo-row-meta">{{ workspace.nameOf(item.reservoirId) }} · {{ item.hazardLevel }}</span>
+              <el-icon class="todo-row-arrow"><ArrowRight /></el-icon>
             </div>
           </div>
-          <div class="metric-sub">总库容 {{ designedCapacity != null ? designedCapacity : '—' }} 万m³</div>
-        </el-card>
+          <div v-else-if="!hasManagerUrgents" class="todo-calm">
+            当前暂无待处置预警、超期隐患或故障设备，运行态平稳。
+          </div>
+        </template>
 
-        <!-- 04 待关注：pending>0 时琥珀内描边 -->
-        <el-card shadow="never" class="kpi-tile metric-tile" :class="{ 'kpi-active': activeMetric === 'attention', 'metric-attention': pendingAttention > 0 }"
-          role="button" tabindex="0" :aria-pressed="activeMetric === 'attention'" aria-label="待关注指标"
-          @click="activateMetric('attention', $event)"
-          @keydown.enter.prevent="activateMetric('attention', $event)"
-          @keydown.space.prevent="activateMetric('attention', $event)">
-          <div class="kpi-head">
-            <span class="kpi-index" aria-hidden="true">04</span>
-            <span class="kpi-label">待关注</span>
+        <!-- 巡检人员专属工作台 -->
+        <template v-else-if="inspectorSummary">
+          <div class="todo-summary-strip">
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-attention': inspectorSummary.myProcessingHazardCount > 0 }"
+              @click="router.push('/hazard')"
+            >
+              <span class="todo-stat-label">名下待整改隐患</span>
+              <strong class="todo-stat-val cell-numeric">{{ inspectorSummary.myProcessingHazardCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-critical': inspectorSummary.myReturnedHazardCount > 0 }"
+              @click="router.push('/hazard')"
+            >
+              <span class="todo-stat-label">复核退回重改</span>
+              <strong class="todo-stat-val cell-numeric">{{ inspectorSummary.myReturnedHazardCount }}</strong>
+            </button>
+            <button
+              type="button"
+              class="todo-stat"
+              :class="{ 'is-critical': inspectorSummary.myDueSoonOrOverdueCount > 0 }"
+              @click="router.push('/hazard')"
+            >
+              <span class="todo-stat-label">临期 / 超期</span>
+              <strong class="todo-stat-val cell-numeric">{{ inspectorSummary.myDueSoonOrOverdueCount }}</strong>
+            </button>
+            <button type="button" class="todo-stat" @click="router.push('/inspection')">
+              <span class="todo-stat-label">今日已登记巡检</span>
+              <strong class="todo-stat-val cell-numeric">{{ inspectorSummary.myTodayInspectionCount }}</strong>
+            </button>
+            <div class="todo-inspector-actions">
+              <el-button type="primary" size="small" :icon="DocumentChecked" @click="router.push({ path: '/inspection', query: { action: 'create' } })">
+                新建巡检
+              </el-button>
+              <el-button size="small" @click="router.push({ path: '/hazard', query: { action: 'create' } })">
+                上报隐患
+              </el-button>
+            </div>
           </div>
-          <div class="metric-value cell-numeric">{{ pendingAttention }}</div>
-          <div class="metric-sub">
-            未处理预警 {{ overview?.unprocessedWarningCount ?? 0 }} · 隐患 {{ overview?.unprocessedHazardCount ?? 0 }}
+
+          <div v-if="inspectorSummary.myAssignedHazards?.length" class="todo-urgent-list">
+            <div
+              v-for="item in inspectorSummary.myAssignedHazards.slice(0, 5)"
+              :key="`my-${item.id}`"
+              class="todo-row"
+              @click="router.push('/hazard')"
+            >
+              <span
+                class="atlas-pill"
+                :class="item.returned ? 'atlas-pill--danger' : item.overdue ? 'atlas-pill--danger' : item.dueSoon ? 'atlas-pill--attention' : 'atlas-pill--info'"
+              >
+                {{ item.returned ? '已退回' : item.overdue ? '已超期' : item.dueSoon ? '临期' : item.processStatus }}
+              </span>
+              <span class="todo-row-title">{{ item.hazardTitle }}</span>
+              <span class="todo-row-meta">{{ workspace.nameOf(item.reservoirId) }} · 截止 {{ item.dueDate || '未设定' }}</span>
+              <el-icon class="todo-row-arrow"><ArrowRight /></el-icon>
+            </div>
           </div>
-        </el-card>
-      </div>
+          <div v-else-if="!hasInspectorUrgents" class="todo-calm">
+            当前名下暂无未闭环整改任务，可在顶部切换水库查看工程结构与现场记录。
+          </div>
+        </template>
+      </section>
+
+      <!-- 第二段：主画布（单库：可探查工程结构示意图 + 可调右栏证据；全库：水库图志索引或双库对比） -->
+      <section v-if="currentReservoir" ref="splitContainerRef" class="atlas-split">
+        <div
+          class="atlas-split-left"
+          :style="rightCollapsed || inspectorOpen ? { flex: '1 1 100%' } : { flex: `0 0 ${leftRatio}%` }"
+        >
+          <DamDiagram
+            :reservoir="currentReservoir"
+            :latest-monitor="latestMonitor"
+            :trend-hint="trendHint"
+            :zone-counts="zoneCounts"
+            :active-zone="activeZone"
+            :unprocessed-warning-count="unprocessedForReservoir"
+            @select-zone="openZoneInspector"
+            @select-water="router.push('/monitor')"
+            @select-forecast="router.push('/monitor')"
+            @select-warning="openWarningInspector"
+          />
+
+          <!-- 水库工程参数摘要条（真实表字段） -->
+          <div class="spec-strip">
+            <div class="spec-item">
+              <span>正常蓄水位</span>
+              <b class="cell-numeric">{{ currentReservoir.normalWaterLevel != null ? `${currentReservoir.normalWaterLevel} m` : '—' }}</b>
+            </div>
+            <div class="spec-item">
+              <span>警戒水位</span>
+              <b class="cell-numeric spec-warn">{{ currentReservoir.warningWaterLevel != null ? `${currentReservoir.warningWaterLevel} m` : '—' }}</b>
+            </div>
+            <div class="spec-item">
+              <span>保证水位</span>
+              <b class="cell-numeric spec-crit">{{ currentReservoir.guaranteeWaterLevel != null ? `${currentReservoir.guaranteeWaterLevel} m` : '未设定' }}</b>
+            </div>
+            <div class="spec-item">
+              <span>预警雨量阈值</span>
+              <b class="cell-numeric">{{ currentReservoir.warningRainfall != null ? `${currentReservoir.warningRainfall} mm` : '—' }}</b>
+            </div>
+            <div class="spec-item">
+              <span>最新监测时间</span>
+              <b class="cell-numeric">{{ latestMonitor?.monitorTime ? formatTime(latestMonitor.monitorTime) : '暂无记录' }}</b>
+            </div>
+          </div>
+        </div>
+
+        <!-- 拖拽分栏把手 -->
+        <div
+          v-if="!rightCollapsed && !inspectorOpen"
+          class="atlas-splitter"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖动调整左右工作区宽度"
+          @pointerdown="startSplitDrag"
+        />
+
+        <!-- 右侧证据与趋势分析栏（打开分区检查器或手动折叠时让位） -->
+        <aside v-if="!rightCollapsed && !inspectorOpen" class="atlas-split-right">
+          <div class="evidence-panel">
+            <header class="panel-head">
+              <h3 class="panel-title">水位趋势研判（通道二）</h3>
+              <button
+                type="button"
+                class="panel-collapse-btn"
+                title="折叠右侧分析栏"
+                aria-label="折叠右侧分析栏"
+                @click="rightCollapsed = true"
+              >
+                <el-icon><Fold /></el-icon>
+              </button>
+            </header>
+
+            <div v-loading="trendLoading" class="panel-body">
+              <template v-if="trendHint?.estimable">
+                <div class="trend-headline">
+                  <span class="atlas-pill" :class="`atlas-pill--${trendRiskTone}`">
+                    <i class="atlas-pill-dot" aria-hidden="true" />
+                    {{ TREND_RISK_LEVEL_TEXT[trendHint.riskLevel] || trendHint.riskLevel }}
+                  </span>
+                  <span class="trend-strategy">
+                    {{ trendHint.strategy === 'QUADRATIC' ? '加权二次拟合' : '线性退化' }}
+                  </span>
+                </div>
+                <dl class="kv-grid">
+                  <div>
+                    <dt>涨水速率</dt>
+                    <dd class="cell-numeric">+{{ trendHint.slope }} m/h</dd>
+                  </div>
+                  <div>
+                    <dt>6h 外推水位</dt>
+                    <dd class="cell-numeric">{{ trendHint.forecastWaterLevel }} m</dd>
+                  </div>
+                  <div>
+                    <dt>估计区间</dt>
+                    <dd class="cell-numeric">{{ trendHint.intervalLower }} ~ {{ trendHint.intervalUpper }} m</dd>
+                  </div>
+                  <div>
+                    <dt>拟合优度 R²</dt>
+                    <dd class="cell-numeric">{{ trendHint.rSquared }}</dd>
+                  </div>
+                  <div>
+                    <dt>预计达警提前量</dt>
+                    <dd class="cell-numeric">{{ trendHint.leadHours != null ? `${trendHint.leadHours} h` : '—' }}</dd>
+                  </div>
+                  <div>
+                    <dt>窗口样本数</dt>
+                    <dd class="cell-numeric">{{ trendHint.sampleCount }} 条</dd>
+                  </div>
+                </dl>
+              </template>
+              <p v-else class="panel-muted">
+                {{ trendHint?.reasonText || '当前监测样本不足或未出现持续上涨，暂不可估计趋势。' }}
+              </p>
+            </div>
+          </div>
+
+          <div class="evidence-panel">
+            <header class="panel-head">
+              <h3 class="panel-title">本库近期预警</h3>
+              <el-button link type="primary" size="small" @click="router.push('/warning')">全部预警</el-button>
+            </header>
+            <div class="panel-body">
+              <ul v-if="recentWarnings.length" class="compact-feed">
+                <li v-for="w in recentWarnings.slice(0, 5)" :key="w.id" class="feed-item">
+                  <div class="feed-top">
+                    <el-tag size="small" :type="WARNING_TYPE_TAG[w.warningType] || 'info'">
+                      {{ w.warningType }}
+                    </el-tag>
+                    <span v-if="w.triggerCount > 1" class="atlas-pill atlas-pill--danger cell-numeric">
+                      持续越限 ×{{ w.triggerCount }}
+                    </span>
+                    <span class="feed-time cell-numeric">{{ formatTime(w.lastTriggerTime || w.createTime) }}</span>
+                  </div>
+                  <p class="feed-desc">{{ w.warningContent }}</p>
+                </li>
+              </ul>
+              <p v-else class="panel-muted">本水库近期无预警记录。</p>
+            </div>
+          </div>
+
+          <div v-if="canManage && overview" class="evidence-panel" v-loading="overviewLoading">
+            <header class="panel-head">
+              <h3 class="panel-title">全系统设施状态</h3>
+              <el-button link type="primary" size="small" @click="router.push('/equipment')">设施台账</el-button>
+            </header>
+            <div class="panel-body eq-pill-row">
+              <span
+                v-for="item in equipmentSummaryList"
+                :key="item.label"
+                class="atlas-pill"
+                :class="`atlas-pill--${item.tone}`"
+              >
+                <i class="atlas-pill-dot" aria-hidden="true" />
+                {{ item.label }} <b class="cell-numeric">{{ item.count }}</b>
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        <button
+          v-else-if="!inspectorOpen"
+          type="button"
+          class="expand-right-btn"
+          title="展开右侧分析栏"
+          @click="rightCollapsed = false"
+        >
+          <el-icon><Expand /></el-icon>
+          <span>展开趋势与证据</span>
+        </button>
+      </section>
+
+      <!-- 全部水库：双库并排对比视图 -->
+      <section v-else-if="compareMode" class="compare-grid" aria-label="双库并排对比">
+        <div v-for="idx in [0, 1]" :key="idx" class="compare-card" v-loading="compareData[idx].loading">
+          <header class="compare-card-head">
+            <span class="compare-slot-label">对比水库 {{ idx === 0 ? 'A' : 'B' }}</span>
+            <el-select
+              v-model="compareIds[idx]"
+              filterable
+              size="small"
+              placeholder="选择水库"
+              style="width: 220px"
+              @change="loadCompareSlot(idx)"
+            >
+              <el-option
+                v-for="r in workspace.reservoirs"
+                :key="r.id"
+                :label="r.reservoirName"
+                :value="r.id"
+              />
+            </el-select>
+          </header>
+
+          <template v-if="compareIds[idx] && workspace.reservoirMap[compareIds[idx]]">
+            <dl class="kv-grid compare-kv">
+              <div>
+                <dt>最新实测水位</dt>
+                <dd class="cell-numeric">
+                  {{ compareData[idx].latest?.waterLevel != null ? `${compareData[idx].latest.waterLevel} m` : '暂无' }}
+                </dd>
+              </div>
+              <div>
+                <dt>最新时段雨量</dt>
+                <dd class="cell-numeric">
+                  {{ compareData[idx].latest?.rainfall != null ? `${compareData[idx].latest.rainfall} mm` : '暂无' }}
+                </dd>
+              </div>
+              <div>
+                <dt>正常 / 警戒 / 保证水位</dt>
+                <dd class="cell-numeric">
+                  {{ workspace.reservoirMap[compareIds[idx]].normalWaterLevel ?? '—' }} /
+                  {{ workspace.reservoirMap[compareIds[idx]].warningWaterLevel ?? '—' }} /
+                  {{ workspace.reservoirMap[compareIds[idx]].guaranteeWaterLevel ?? '—' }} m
+                </dd>
+              </div>
+              <div>
+                <dt>未处理预警</dt>
+                <dd class="cell-numeric">{{ compareData[idx].warningCount }} 条</dd>
+              </div>
+              <div>
+                <dt>趋势评估</dt>
+                <dd>
+                  <template v-if="compareData[idx].trend?.estimable">
+                    {{ TREND_RISK_LEVEL_TEXT[compareData[idx].trend.riskLevel] || compareData[idx].trend.riskLevel }}
+                    （6h 外推 {{ compareData[idx].trend.forecastWaterLevel }} m）
+                  </template>
+                  <template v-else>{{ compareData[idx].trend?.reasonText || '暂不可估计' }}</template>
+                </dd>
+              </div>
+              <div>
+                <dt>最近监测时刻</dt>
+                <dd class="cell-numeric">
+                  {{ compareData[idx].latest?.monitorTime ? formatTime(compareData[idx].latest.monitorTime) : '—' }}
+                </dd>
+              </div>
+            </dl>
+            <div class="compare-card-foot">
+              <el-button link type="primary" @click="focusReservoir(compareIds[idx])">
+                进入该水库结构图志
+              </el-button>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 全部水库：水库图志索引 -->
+      <section v-else class="reservoir-index-section" aria-label="全部水库索引">
+        <div class="section-bar">
+          <h2 class="section-title">辖区水库</h2>
+        </div>
+
+        <div v-if="workspace.reservoirs.length" class="reservoir-index-grid">
+          <button
+            v-for="r in workspace.reservoirs"
+            :key="r.id"
+            type="button"
+            class="reservoir-card"
+            @click="focusReservoir(r.id)"
+          >
+            <div class="reservoir-card-head">
+              <strong class="reservoir-card-name">{{ r.reservoirName }}</strong>
+              <span class="reservoir-card-code cell-numeric">#{{ r.id }}</span>
+            </div>
+            <p class="reservoir-card-loc">{{ r.location || '未填写地理位置' }}</p>
+            <div class="reservoir-card-metrics">
+              <span>正常 <b class="cell-numeric">{{ r.normalWaterLevel ?? '—' }}</b> m</span>
+              <span>警戒 <b class="cell-numeric">{{ r.warningWaterLevel ?? '—' }}</b> m</span>
+              <span>保证 <b class="cell-numeric">{{ r.guaranteeWaterLevel ?? '—' }}</b> m</span>
+              <span>库容 <b class="cell-numeric">{{ r.designedCapacity ?? '—' }}</b> 万m³</span>
+            </div>
+          </button>
+        </div>
+        <div v-else class="panel-muted">暂无水库档案，请先在水库管理中创建水库。</div>
+
+        <!-- 管理员全系统设备分布简报 -->
+        <div v-if="canManage && overview" class="system-strip" v-loading="overviewLoading">
+          <span class="system-strip-label">全系统台账概况</span>
+          <span>水库 <b class="cell-numeric">{{ overview.reservoirCount ?? workspace.reservoirs.length }}</b> 座</span>
+          <span>监测记录 <b class="cell-numeric">{{ overview.monitorDataCount ?? 0 }}</b> 条</span>
+          <span
+            v-for="item in equipmentSummaryList"
+            :key="item.label"
+            class="atlas-pill"
+            :class="`atlas-pill--${item.tone}`"
+          >
+            <i class="atlas-pill-dot" aria-hidden="true" />
+            设备{{ item.label }} <b class="cell-numeric">{{ item.count }}</b>
+          </span>
+        </div>
+      </section>
     </div>
 
-    <!-- 趋势图 + KPI 联动焦点行 -->
-    <el-card shadow="never" v-loading="trendLoading">
-      <template #header>
-        <div class="trend-heading">
-          <span class="trend-kicker">LIVE SIGNAL</span>
-          <span>监测趋势</span>
-          <span v-if="trendReservoirName" class="trend-reservoir">{{ trendReservoirName }}</span>
-        </div>
-      </template>
-      <!-- 水位趋势提示（通道二）：与监测页同一视觉语言；不可估计时显示原因文本 -->
-      <div v-if="query.reservoirId" v-loading="trendHintLoading" class="trend-strip">
-        <span class="trend-label"><i aria-hidden="true" />水位趋势</span>
-        <template v-if="trendHint && trendHint.estimable">
-          <span class="trend-item"><small>变化速率</small><b class="cell-numeric">+{{ trendHint.slope }}</b><em>m/h</em></span>
-          <span class="trend-item"><small>外推水位</small><b class="cell-numeric">{{ trendHint.forecastWaterLevel }}</b><em>m</em></span>
-          <span class="trend-item"><small>提前量</small><b class="cell-numeric">{{ trendHint.leadHours }}</b><em>h</em></span>
-          <span class="trend-item"><small>拟合优度</small><b class="cell-numeric">{{ trendHint.rSquared }}</b></span>
-          <span class="trend-item"><small>估计区间</small><b class="cell-numeric">{{ trendHint.intervalLower }} ~ {{ trendHint.intervalUpper }}</b><em>m</em></span>
-          <span class="trend-tag">{{ trendHint.strategy === 'QUADRATIC' ? '二次拟合' : '线性退化' }}</span>
-        </template>
-        <span v-else class="trend-reason">{{ trendHint?.reasonText || '暂不可估计' }}</span>
-      </div>
-      <p class="chart-focus-line" aria-live="polite">{{ focusText }}</p>
-      <el-empty v-if="trendMessage" :description="trendMessage" :image-size="80" />
-      <div v-show="!trendMessage" ref="chartEl" class="trend-chart" />
-    </el-card>
-
-    <!-- 实时测项：紧凑列表，点击打开右抽屉查看当前读数与近次遥测 -->
-    <el-card shadow="never">
-      <template #header>
-        <span class="trend-kicker">TELEMETRY CHANNELS</span>
-        <span class="panel-title">实时测项</span>
-      </template>
-      <div v-if="!query.reservoirId" class="channels-empty">选择水库后展示实时测项</div>
-      <ul v-else class="channel-list">
-        <li
-          v-for="ch in channels"
-          :key="ch.key"
-          class="channel-row"
-          role="button"
-          tabindex="0"
-          @click="openChannel(ch, $event)"
-          @keydown.enter.prevent="openChannel(ch, $event)"
-        >
-          <el-icon class="channel-icon" :style="{ color: ch.color }"><component :is="ch.icon" /></el-icon>
-          <span class="channel-name">{{ ch.name }}</span>
-          <span class="channel-value cell-numeric">
-            {{ ch.value != null ? ch.value : '—' }}<i class="kpi-unit">{{ ch.unit }}</i>
-          </span>
-          <el-icon class="channel-go"><ArrowRight /></el-icon>
-        </li>
-      </ul>
-    </el-card>
-
-    <!-- 测项抽屉：当前读数 + 近次遥测 -->
-    <el-drawer
-      v-model="drawerVisible"
-      :title="drawerChannel ? drawerChannel.name + ' 实时读数' : '实时读数'"
-      direction="rtl"
-      size="360px"
-      @closed="onDrawerClosed"
+    <!-- 右侧可复用 ObjectInspector：分区探查（权威检查项 vs 文本匹配严格分层）或预警简览 -->
+    <ObjectInspector
+      v-model="inspectorOpen"
+      :title="inspectorMode === 'zone' ? `工程分区：${activeZone}` : '本库未处理预警'"
+      :subtitle="currentReservoir?.reservoirName || ''"
+      :badge="inspectorMode === 'zone' ? '分区探查' : `${unprocessedForReservoir} 条待处置`"
+      :badge-tone="inspectorMode === 'zone' ? 'teal' : 'danger'"
+      :loading="zoneInspectorLoading"
+      @close="handleInspectorClose"
     >
-      <div v-if="drawerChannel" class="drawer-body">
-        <div class="drawer-current">
-          <span class="drawer-current-value cell-numeric">
-            {{ drawerChannel.value != null ? drawerChannel.value : '—' }}<i class="kpi-unit">{{ drawerChannel.unit }}</i>
-          </span>
-          <span class="kpi-status" :class="isOnline ? 'is-online' : 'is-offline'">
-            <i class="kpi-status-dot" />{{ isOnline ? '在线' : '离线' }}
-          </span>
+      <template v-if="inspectorMode === 'zone'">
+        <!-- 第一层：按检查项分类匹配 -->
+        <div class="wo-section">
+          <div class="wo-section-title">分区巡检记录</div>
+          <template v-if="zoneAuthInspections.length">
+            <div v-for="insp in zoneAuthInspections" :key="insp.id" class="zone-record">
+              <div class="zone-record-head">
+                <span class="cell-numeric">{{ formatTime(insp.inspectionTime) }}</span>
+                <span
+                  class="atlas-pill"
+                  :class="insp.status === '异常' ? 'atlas-pill--danger' : insp.status === '无法检查' ? 'atlas-pill--attention' : 'atlas-pill--success'"
+                >
+                  {{ insp.status }}
+                </span>
+              </div>
+              <div v-for="it in insp.items" :key="it.id || it.itemType" class="zone-item-row">
+                <span class="zone-item-name">{{ it.location || it.itemType }}</span>
+                <span :class="it.result === '异常' ? 'spec-crit' : 'panel-muted'">{{ it.result }}</span>
+              </div>
+            </div>
+          </template>
+          <p v-else class="panel-muted">近期巡检明细中暂无该分区的检查项记录。</p>
         </div>
-        <div class="drawer-sub">最近 {{ drawerRecent.length }} 条遥测</div>
-        <ul class="drawer-list">
-          <li v-for="(row, i) in drawerRecent" :key="i" class="drawer-item">
-            <span class="cell-numeric">{{ row.value }}</span>
-            <span class="drawer-time">{{ formatTime(row.time) }}</span>
-          </li>
-          <li v-if="!drawerRecent.length" class="drawer-empty">暂无遥测数据</li>
-        </ul>
-      </div>
-    </el-drawer>
+
+        <!-- 第二层：自由文本位置匹配 -->
+        <div class="wo-section">
+          <div class="wo-section-title">
+            关联设施与隐患
+            <span class="text-match-tag">位置匹配</span>
+          </div>
+
+          <div v-if="zoneTextHazards.length" class="zone-sublist">
+            <div v-for="h in zoneTextHazards" :key="`hz-${h.id}`" class="zone-record">
+              <div class="zone-record-head">
+                <strong>{{ h.hazardTitle }}</strong>
+                <el-tag size="small" :type="HAZARD_LEVEL_TAG[h.hazardLevel] || 'info'">{{ h.hazardLevel }}</el-tag>
+              </div>
+              <div class="zone-record-meta">位置：{{ h.location || '未填写' }} · {{ h.processStatus }}</div>
+            </div>
+          </div>
+
+          <div v-if="zoneTextEquipments.length" class="zone-sublist">
+            <div v-for="eq in zoneTextEquipments" :key="`eq-${eq.id}`" class="zone-record">
+              <div class="zone-record-head">
+                <strong>{{ eq.equipmentName }}</strong>
+                <span class="atlas-pill" :class="eq.status === '故障' ? 'atlas-pill--danger' : 'atlas-pill--neutral'">
+                  {{ eq.status }}
+                </span>
+              </div>
+              <div class="zone-record-meta">位置：{{ eq.location || '未填写' }} · {{ eq.equipmentType || '—' }}</div>
+            </div>
+          </div>
+
+          <p v-if="!zoneTextHazards.length && !zoneTextEquipments.length" class="panel-muted">
+            暂无位置描述匹配该分区的设施或隐患。
+          </p>
+        </div>
+      </template>
+
+      <template v-else>
+        <div v-if="recentWarnings.length" class="wo-section">
+          <div v-for="w in recentWarnings" :key="w.id" class="zone-record">
+            <div class="zone-record-head">
+              <el-tag size="small" :type="WARNING_TYPE_TAG[w.warningType] || 'info'">{{ w.warningType }}</el-tag>
+              <span class="cell-numeric panel-muted">{{ formatTime(w.lastTriggerTime || w.createTime) }}</span>
+            </div>
+            <p class="feed-desc">{{ w.warningContent }}</p>
+            <div class="zone-record-meta">
+              状态：{{ w.processStatus }}
+              <template v-if="w.triggerCount > 1"> · 持续越限 ×{{ w.triggerCount }}</template>
+            </div>
+          </div>
+        </div>
+        <p v-else class="panel-muted">暂无预警记录。</p>
+      </template>
+
+      <template #footer>
+        <el-button @click="inspectorOpen = false">关闭</el-button>
+        <el-button
+          v-if="inspectorMode === 'zone'"
+          type="primary"
+          @click="router.push('/inspection')"
+        >
+          前往巡检记录
+        </el-button>
+        <el-button v-else type="primary" @click="router.push('/warning')">
+          前往预警处置
+        </el-button>
+      </template>
+    </ObjectInspector>
   </div>
 </template>
 
 <style scoped>
-/* 单行筛选卡片，不需要字段间的纵向留白 */
-.filter-card :deep(.el-form-item) {
-  margin-bottom: 0;
-}
-
-.filter-card {
-  position: relative;
-  overflow: hidden;
-  background:
-    linear-gradient(105deg, rgba(234, 246, 245, 0.9), rgba(250, 252, 249, 0.78) 44%, rgba(231, 246, 245, 0.72));
-}
-
-.preset-group {
-  display: inline-flex;
-  gap: var(--app-space-2);
-  margin-right: var(--app-space-3);
-}
-
-/* 风险摘要：图标 + 文字 + 动作，不靠红色单独表达风险 */
-.risk-band {
-  align-items: center;
-}
-
-.risk-band :deep(.el-alert__content) {
-  width: 100%;
-}
-
-.risk-band-inner {
+.atlas-workspace {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-2) var(--app-space-4);
+  align-items: stretch;
+  min-height: calc(100vh - var(--atlas-topbar-height) - 40px);
+  gap: 0;
 }
 
-.risk-actions {
-  display: inline-flex;
-  gap: var(--app-space-3);
-}
-
-/* KPI 区：主导仪表 + 三指标 */
-.kpi-row {
-  display: grid;
-  grid-template-columns: minmax(320px, 1.05fr) 2fr;
-  gap: var(--app-space-4);
-}
-
-.metric-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--app-space-4);
+.atlas-main-column {
+  flex: 1 1 auto;
   min-width: 0;
-}
-
-.kpi-tile {
-  position: relative;
-  overflow: hidden;
-  min-height: 168px;
-  transition:
-    transform var(--app-duration) var(--app-ease),
-    box-shadow var(--app-duration) var(--app-ease),
-    border-color var(--app-duration) var(--app-ease);
-  cursor: pointer;
-}
-
-/* 浮标响应：上浮 2px + 江水青细边界 + 向下柔影 */
-.kpi-tile:hover {
-  transform: translateY(-2px);
-  border-color: rgba(8, 125, 128, 0.4);
-  box-shadow: 0 10px 24px rgba(23, 49, 51, 0.1);
-}
-
-.kpi-tile:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
-}
-
-.kpi-tile.kpi-active {
-  border-color: var(--el-color-primary);
-  box-shadow: 0 0 0 2px rgba(30, 107, 255, 0.16);
-}
-
-/* 点击水波：有界径向，不阻挡输入、不变卡片尺寸 */
-.kpi-ripple {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border-radius: 50%;
-  background: rgba(30, 107, 255, 0.28);
-  transform: scale(1);
-  animation: kpi-ripple 220ms ease-out forwards;
-  pointer-events: none;
-}
-
-@keyframes kpi-ripple {
-  to {
-    transform: scale(26);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kpi-ripple {
-    animation: none;
-    opacity: 0;
-  }
-  .kpi-tile:hover {
-    transform: none;
-  }
-}
-
-.kpi-head {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-}
-
-.kpi-index {
-  color: var(--el-color-primary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-.kpi-label {
-  font-size: var(--app-font-label);
-  font-weight: 500;
-  color: var(--el-text-color-secondary);
-}
-
-/* 水位仪表 */
-.kpi-gauge :deep(.el-card__body) {
   display: flex;
   flex-direction: column;
+  gap: var(--app-space-4);
 }
 
-.kpi-gauge-canvas {
-  width: 100%;
-  height: 200px;
-  margin: var(--app-space-2) 0 0;
-}
-
-.kpi-gauge-foot {
+.atlas-header {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--app-space-3);
+}
+
+.atlas-header-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--app-space-3);
+}
+
+.atlas-scope-title {
+  font-size: var(--app-font-section);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.atlas-header-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--app-space-2);
 }
 
-.kpi-gauge-value {
-  font-size: var(--app-font-kpi);
-  font-weight: 680;
-  line-height: 1.1;
-  color: var(--el-text-color-primary);
+/* ---- 角色驱动待办带 ---- */
+.todo-band {
+  background: var(--paper-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  overflow: hidden;
 }
 
-.kpi-unit {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-  margin-left: 4px;
-}
-
-.kpi-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--app-font-caption);
-  color: var(--el-text-color-secondary);
-}
-
-.kpi-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--app-green-600);
-  box-shadow: 0 0 7px rgba(46, 125, 91, 0.6);
-}
-
-.kpi-status.is-offline .kpi-status-dot {
-  background: var(--el-text-color-placeholder);
-  box-shadow: none;
-}
-
-.kpi-gauge-meta {
+.todo-summary-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--app-space-2) var(--app-space-4);
-  margin-top: var(--app-space-2);
+  align-items: stretch;
+  border-bottom: 1px solid var(--contour-line-light);
+}
+
+.todo-stat {
+  flex: 1 1 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 0;
+  border-right: 1px solid var(--contour-line-light);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--app-duration-fast) var(--app-ease);
+}
+
+.todo-stat:last-child {
+  border-right: 0;
+}
+
+.todo-stat:hover {
+  background: var(--paper-subtle);
+}
+
+.todo-stat-label {
   font-size: var(--app-font-caption);
-  color: var(--el-text-color-secondary);
+  color: var(--atlas-ink-muted);
 }
 
-.kpi-gauge-meta b {
-  color: var(--el-text-color-primary);
+.todo-stat-val {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--atlas-ink-faint);
 }
 
-.kpi-gauge-meta .up { color: var(--el-color-danger); }
-.kpi-gauge-meta .down { color: var(--el-color-success); }
+.todo-stat.is-critical .todo-stat-val {
+  color: var(--status-critical);
+}
 
-/* 紧凑指标 */
-.metric-tile {
+.todo-stat.is-attention .todo-stat-val {
+  color: var(--status-attention);
+}
+
+.todo-inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-3) var(--app-space-4);
+}
+
+.todo-urgent-list {
   display: flex;
   flex-direction: column;
 }
 
-.metric-value {
-  margin-top: var(--app-space-2);
-  font-size: var(--app-font-kpi);
-  font-weight: 680;
-  line-height: 1.1;
-  color: var(--el-text-color-primary);
-}
-
-.metric-sub {
-  margin-top: var(--app-space-1);
-  font-size: var(--app-font-caption);
-  color: var(--el-text-color-placeholder);
-}
-
-/* 雨量迷你柱：低透明度支撑纹理，不替代数值 */
-.metric-spark {
-  position: absolute;
-  right: var(--app-space-4);
-  bottom: var(--app-space-3);
-  width: 40%;
-  height: 36px;
-  opacity: 0.12;
-}
-
-.metric-spark rect {
-  fill: var(--app-chart-rain);
-}
-
-/* 库容环 */
-.storage-row {
+.todo-row {
   display: flex;
   align-items: center;
   gap: var(--app-space-3);
-  margin-top: var(--app-space-2);
-}
-
-.storage-ring {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-}
-
-.storage-ring-track {
-  fill: none;
-  stroke: var(--el-border-color-lighter);
-  stroke-width: 4;
-}
-
-.storage-ring-arc {
-  fill: none;
-  stroke: var(--app-chart-storage);
-  stroke-width: 4;
-  stroke-linecap: round;
-  transition: stroke-dasharray var(--app-duration) var(--app-ease);
-}
-
-.storage-read {
-  display: grid;
-  line-height: 1.2;
-}
-
-.storage-read b {
-  font-size: var(--app-font-title);
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.storage-read small {
-  margin-top: 2px;
-  font-size: var(--app-font-caption);
-  color: var(--el-text-color-secondary);
-}
-
-/* 待关注：pending>0 时琥珀内描边，不用粗实线警告框 */
-.metric-attention {
-  box-shadow: inset 0 0 0 1px rgba(184, 103, 20, 0.4), 0 0 14px rgba(184, 103, 20, 0.12);
-}
-
-.metric-attention.kpi-active {
-  box-shadow: inset 0 0 0 1px rgba(184, 103, 20, 0.5), 0 0 0 2px rgba(184, 103, 20, 0.2);
-}
-
-/* 趋势图焦点行 */
-.chart-focus-line {
-  margin: 0 0 var(--app-space-3);
-  font-size: var(--app-font-caption);
-  color: var(--el-text-color-secondary);
-}
-
-.trend-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--app-space-2);
-}
-
-.trend-kicker {
-  color: var(--app-blue-700);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-}
-
-.panel-title {
-  font-size: var(--app-font-title);
-  font-weight: 600;
-}
-
-.trend-reservoir {
-  margin-left: auto;
-  font-size: var(--app-font-label);
-  color: var(--el-text-color-secondary);
-}
-
-.trend-chart {
-  width: 100%;
-  height: 420px;
-}
-
-/* 水位趋势提示条：与监测页同一语言，琥珀警示面 + 明确原因文本，不显示 0 */
-.trend-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--app-space-3) var(--app-space-4);
-  margin: 0 0 var(--app-space-3);
-  padding: var(--app-space-3) var(--app-space-4);
-  border: 1px solid rgba(8, 125, 128, 0.18);
-  border-radius: var(--app-radius-lg);
-  background: linear-gradient(108deg, rgba(255, 248, 232, 0.85), rgba(255, 255, 255, 0.65));
-  font-size: var(--app-font-label);
-}
-
-.trend-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.trend-label i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--el-color-warning);
-}
-
-.trend-item {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.trend-item small {
-  color: var(--el-text-color-secondary);
-}
-
-.trend-item b {
-  font-size: var(--app-font-value);
-  font-weight: 600;
-}
-
-.trend-item em {
-  color: var(--el-text-color-secondary);
-  font-style: normal;
-}
-
-.trend-tag {
-  margin-left: auto;
-  padding: 2px 8px;
-  border-radius: var(--app-radius-sm);
-  background: rgba(8, 125, 128, 0.1);
-  color: var(--el-color-primary);
-}
-
-.trend-reason {
-  color: var(--el-text-color-secondary);
-}
-
-/* 实时测项 */
-.channels-empty {
-  padding: var(--app-space-4);
-  color: var(--el-text-color-placeholder);
-  font-size: var(--app-font-label);
-}
-
-.channel-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.channel-row {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  padding: var(--app-space-3) var(--app-space-2);
-  border-radius: var(--app-radius-md);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 9px var(--app-space-4);
+  border-bottom: 1px solid var(--contour-line-light);
   cursor: pointer;
-  transition: background-color var(--app-duration) var(--app-ease);
+  font-size: var(--app-font-label);
+  transition: background-color var(--app-duration-fast) var(--app-ease);
 }
 
-.channel-row:last-child {
+.todo-row:last-child {
   border-bottom: 0;
 }
 
-.channel-row:hover {
-  background: linear-gradient(90deg, rgba(8, 125, 128, 0.08) 0%, rgba(30, 107, 255, 0.02) 100%);
+.todo-row:hover {
+  background: var(--water-mist);
 }
 
-.channel-row:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: -2px;
+.todo-row-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--atlas-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.channel-icon {
-  font-size: 18px;
+.todo-row-meta {
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+  white-space: nowrap;
 }
 
-.channel-name {
-  font-size: var(--app-font-label);
-  color: var(--el-text-color-regular);
+.todo-row-arrow {
+  color: var(--atlas-ink-subtle);
 }
 
-.channel-value {
-  margin-left: auto;
-  font-size: var(--app-font-title);
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.channel-go {
-  color: var(--el-text-color-placeholder);
-}
-
-.drawer-body {
-  padding: var(--app-space-2);
-}
-
-.drawer-current {
+.todo-calm,
+.todo-error {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--app-space-4);
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+}
+
+/* ---- 可调分栏主画布 ---- */
+.atlas-split {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+}
+
+.atlas-split-left {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: var(--app-space-3);
 }
 
-.drawer-current-value {
-  font-size: 29px;
-  font-weight: 680;
-  color: var(--el-text-color-primary);
+.atlas-split-right {
+  flex: 1 1 0;
+  min-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
 }
 
-.drawer-sub {
-  margin: var(--app-space-4) 0 var(--app-space-2);
+.expand-right-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: var(--app-space-3);
+  padding: 8px 12px;
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-md);
+  background: var(--paper-surface);
+  color: var(--basin-green);
   font-size: var(--app-font-caption);
-  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.drawer-list {
+.spec-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  background: var(--paper-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  overflow: hidden;
+}
+
+.spec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px var(--app-space-4);
+  border-right: 1px solid var(--contour-line-light);
+}
+
+.spec-item:last-child {
+  border-right: 0;
+}
+
+.spec-item span {
+  font-size: 11px;
+  color: var(--atlas-ink-muted);
+}
+
+.spec-item b {
+  font-size: var(--app-font-body);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.spec-warn {
+  color: var(--status-attention-text) !important;
+}
+
+.spec-crit {
+  color: var(--status-danger-text) !important;
+}
+
+/* ---- 右侧证据面板 ---- */
+.evidence-panel {
+  background: var(--paper-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--app-space-4);
+  border-bottom: 1px solid var(--contour-line-light);
+  background: var(--paper-subtle);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: var(--app-font-body);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.panel-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--atlas-ink-muted);
+  cursor: pointer;
+}
+
+.panel-collapse-btn:hover {
+  background: var(--water-mist);
+  color: var(--atlas-ink);
+}
+
+.panel-body {
+  padding: var(--app-space-3) var(--app-space-4);
+}
+
+.panel-muted {
+  margin: 0;
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+  line-height: 1.55;
+}
+
+.trend-headline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-3);
+}
+
+.trend-strategy {
+  font-size: 11px;
+  color: var(--atlas-ink-muted);
+}
+
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px var(--app-space-3);
+  margin: 0;
+}
+
+.kv-grid dt {
+  font-size: 11px;
+  color: var(--atlas-ink-muted);
+  margin-bottom: 2px;
+}
+
+.kv-grid dd {
+  margin: 0;
+  font-size: var(--app-font-label);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.compact-feed {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
 }
 
-.drawer-item {
+.feed-item {
+  padding-bottom: var(--app-space-2);
+  border-bottom: 1px solid var(--contour-line-light);
+}
+
+.feed-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.feed-top {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.feed-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--atlas-ink-subtle);
+}
+
+.feed-desc {
+  margin: 0;
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink);
+  line-height: 1.5;
+}
+
+.eq-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+}
+
+/* ---- 全部水库图志索引 & 双库对比 ---- */
+.reservoir-index-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+}
+
+.section-bar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  padding: var(--app-space-2) 0;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-  font-size: var(--app-font-title);
-  color: var(--el-text-color-primary);
+  gap: var(--app-space-2);
 }
 
-.drawer-time {
+.section-title {
+  margin: 0;
+  font-size: var(--app-font-section);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.section-hint {
   font-size: var(--app-font-caption);
-  color: var(--el-text-color-placeholder);
+  color: var(--atlas-ink-muted);
 }
 
-.drawer-empty {
-  padding: var(--app-space-3) 0;
-  color: var(--el-text-color-placeholder);
-  font-size: var(--app-font-label);
+.reservoir-index-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: var(--app-space-3);
 }
 
-/* 紧凑屏：仪表与指标转为单列序列 */
-@media (max-width: 992px) {
-  .kpi-row {
-    grid-template-columns: minmax(0, 1fr);
+.reservoir-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  padding: var(--app-space-4);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--paper-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--app-duration-fast) var(--app-ease), background-color var(--app-duration-fast) var(--app-ease);
+}
+
+.reservoir-card:hover {
+  border-color: var(--basin-green);
+  background: var(--water-mist);
+}
+
+.reservoir-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+}
+
+.reservoir-card-name {
+  font-size: var(--app-font-section);
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.reservoir-card-code {
+  font-size: 11px;
+  color: var(--atlas-ink-subtle);
+}
+
+.reservoir-card-loc {
+  margin: 0;
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+}
+
+.reservoir-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-top: var(--app-space-2);
+  border-top: 1px solid var(--contour-line-light);
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+}
+
+.reservoir-card-metrics b {
+  color: var(--atlas-ink);
+}
+
+.system-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-4);
+  background: var(--paper-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  font-size: var(--app-font-caption);
+  color: var(--atlas-ink-muted);
+}
+
+.system-strip-label {
+  font-weight: 600;
+  color: var(--atlas-ink);
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--app-space-4);
+}
+
+.compare-card {
+  background: var(--paper-surface);
+  border: 1px solid var(--contour-line);
+  border-radius: var(--app-radius-lg);
+  padding: var(--app-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+}
+
+.compare-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  padding-bottom: var(--app-space-3);
+  border-bottom: 1px solid var(--contour-line-light);
+}
+
+.compare-slot-label {
+  font-size: var(--app-font-body);
+  font-weight: 600;
+  color: var(--basin-green);
+}
+
+.compare-card-foot {
+  padding-top: var(--app-space-2);
+  border-top: 1px solid var(--contour-line-light);
+  text-align: right;
+}
+
+/* ---- Inspector 内部分区记录 ---- */
+.zone-record {
+  padding: 10px 12px;
+  border: 1px solid var(--contour-line-light);
+  border-radius: var(--app-radius-md);
+  background: var(--paper-subtle);
+  margin-bottom: var(--app-space-2);
+}
+
+.zone-record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  font-size: var(--app-font-caption);
+  margin-bottom: 6px;
+}
+
+.zone-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--app-font-caption);
+  padding: 3px 0;
+  border-top: 1px dashed var(--contour-line-light);
+}
+
+.zone-item-name {
+  color: var(--atlas-ink);
+}
+
+.zone-record-meta {
+  font-size: 11px;
+  color: var(--atlas-ink-muted);
+}
+
+.text-match-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--app-radius-sm);
+  background: var(--status-attention-bg);
+  color: var(--status-attention-text);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+@media (max-width: 1120px) {
+  .atlas-split {
+    flex-direction: column;
+    gap: var(--app-space-4);
   }
 
-  .metric-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .atlas-split-left,
+  .atlas-split-right {
+    flex: 1 1 auto !important;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .atlas-splitter {
+    display: none;
+  }
+
+  .compare-grid {
+    grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 768px) {
-  .metric-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .todo-stat {
+    flex: 1 1 50%;
+    border-bottom: 1px solid var(--contour-line-light);
   }
 
-  .trend-chart {
-    height: 360px;
+  .todo-row {
+    flex-wrap: wrap;
   }
 }
 </style>

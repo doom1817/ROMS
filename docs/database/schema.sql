@@ -236,6 +236,19 @@ CREATE TABLE IF NOT EXISTS sys_operation_log (
     INDEX idx_log_time (create_time)
 ) ENGINE=InnoDB COMMENT='操作日志表';
 
+-- 持久化登录令牌表：服务重启后会话保持有效，支持登出/改角色/停用即时撤销
+CREATE TABLE IF NOT EXISTS sys_user_token (
+    token VARCHAR(64) PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    username VARCHAR(50) NOT NULL,
+    real_name VARCHAR(50),
+    role_code VARCHAR(30) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_token_user_id (user_id),
+    INDEX idx_token_expires (expires_at)
+) ENGINE=InnoDB COMMENT='用户登录令牌表';
+
 INSERT IGNORE INTO sys_role (id, role_name, role_code, description) VALUES
     (1, '系统管理员', 'ADMIN', '维护用户和系统基础数据'),
     (2, '水库管理员', 'MANAGER', '负责水库运行数据和预警管理'),

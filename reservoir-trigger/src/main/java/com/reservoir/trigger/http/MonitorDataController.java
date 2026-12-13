@@ -141,35 +141,32 @@ public class MonitorDataController {
                 csvAppService.importCsv(file.getBytes(), file.getSize(), file.getOriginalFilename()));
     }
 
-    @Operation(summary = "下载导入模板", description = "CSV UTF-8（含 BOM），7 列表头；仅表头无示例数据，填写后可直接导入")
+    @Operation(summary = "下载导入模板", description = "CSV UTF-8（含 BOM），7 列中文表头（含单位）；仅表头无示例数据，填写后可直接导入")
     @GetMapping("/import-template")
     public ResponseEntity<byte[]> importTemplate() {
-        return csvResponse(csvAppService.buildTemplate(), "monitor-data-template.csv");
+        return csvResponse(csvAppService.buildTemplate(), "monitor-data-template.csv", "水情监测数据导入模板.csv");
     }
 
     @Operation(summary = "导出监测数据 CSV", description = "导出当前筛选结果，单次上限 1000 行，超出返回 400 并提示缩小范围；"
-            + "响应带 UTF-8 BOM，Excel 打开中文不乱码；字段走白名单，不含任何敏感字段")
+            + "响应带 UTF-8 BOM、8 列中文表头（含单位与只读监测状态）并按水库归类排序，字段走白名单")
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(
             @RequestParam(required = false) Long reservoirId,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime startTime,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime endTime) {
         String csv = csvAppService.exportCsv(reservoirId, startTime, endTime);
-        String fileName = "monitor-data-"
-                + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + ".csv";
-        return csvResponse(csv, fileName);
+        String stamp = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return csvResponse(csv, "monitor-data-" + stamp + ".csv", "水情监测数据-" + stamp + ".csv");
     }
 
     /**
-     * CSV 下载响应。用 {@code filename*=UTF-8''<encoded>} 同时给出 ASCII 名与百分号编码名，
-     * 避免中文文件名在部分浏览器乱码。
+     * CSV 下载响应。{@code filename} 保持纯 ASCII 避免容器校验失败，{@code filename*=UTF-8''<encoded>} 提供中文文件名。
      */
-    private ResponseEntity<byte[]> csvResponse(String csv, String fileName) {
-        String encoded = java.net.URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+    private ResponseEntity<byte[]> csvResponse(String csv, String asciiName, String utf8Name) {
+        String encoded = java.net.URLEncoder.encode(utf8Name, StandardCharsets.UTF_8).replace("+", "%20");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"" + fileName + "\"; filename*=UTF-8''" + encoded)
+                        "attachment; filename=\"" + asciiName + "\"; filename*=UTF-8''" + encoded)
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(csv.getBytes(StandardCharsets.UTF_8));
     }
